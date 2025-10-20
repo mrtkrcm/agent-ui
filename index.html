@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Productive</title>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -97,9 +98,45 @@
                         <div class="settings-section">
                             <label class="settings-label">
                                 <span class="label-text">MODEL</span>
-                                <span class="label-description">Model name (e.g., gpt-4, gpt-3.5-turbo)</span>
+                                <span class="label-description">Default model name (e.g., gpt-4, gpt-3.5-turbo)</span>
                             </label>
                             <input type="text" id="setting-model" class="settings-input" placeholder="gpt-4">
+                        </div>
+
+                        <div class="settings-section">
+                            <label class="settings-label">
+                                <span class="label-text">E2B API KEY (OPTIONAL)</span>
+                                <span class="label-description">Required for code execution in CODE notebooks</span>
+                            </label>
+                            <input type="password" id="setting-e2b-key" class="settings-input" placeholder="Leave empty if not using code execution">
+                        </div>
+
+                        <div class="settings-section">
+                            <label class="settings-label">
+                                <span class="label-text">SERPER API KEY (OPTIONAL)</span>
+                                <span class="label-description">Required for web search in RESEARCH notebooks</span>
+                            </label>
+                            <input type="password" id="setting-serper-key" class="settings-input" placeholder="Leave empty if not using research">
+                        </div>
+
+                        <div class="settings-section">
+                            <label class="settings-label">
+                                <span class="label-text">NOTEBOOK-SPECIFIC MODELS (OPTIONAL)</span>
+                                <span class="label-description">Override default model for specific notebook types</span>
+                            </label>
+                            <div style="display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: center;">
+                                <label style="font-size: 11px; color: #666;">AGENT:</label>
+                                <input type="text" id="setting-model-agent" class="settings-input" placeholder="Use default">
+
+                                <label style="font-size: 11px; color: #666;">CODE:</label>
+                                <input type="text" id="setting-model-code" class="settings-input" placeholder="Use default">
+
+                                <label style="font-size: 11px; color: #666;">RESEARCH:</label>
+                                <input type="text" id="setting-model-research" class="settings-input" placeholder="Use default">
+
+                                <label style="font-size: 11px; color: #666;">CHAT:</label>
+                                <input type="text" id="setting-model-chat" class="settings-input" placeholder="Use default">
+                            </div>
                         </div>
 
                         <div class="settings-actions">
@@ -114,6 +151,9 @@
         </div>
     </div>
 
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-python.min.js"></script>
+    <script src="research-ui.js"></script>
     <script src="script.js"></script>
 </body>
 </html>

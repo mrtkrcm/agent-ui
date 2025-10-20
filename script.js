@@ -4,7 +4,15 @@ let activeTabId = 0;
 let settings = {
     endpoint: 'https://api.openai.com/v1',
     token: '',
-    model: 'gpt-4'
+    model: 'gpt-4',
+    e2bKey: '',
+    serperKey: '',
+    models: {
+        agent: '',
+        code: '',
+        research: '',
+        chat: ''
+    }
 };
 
 // Track notebook counters for each type
@@ -305,19 +313,6 @@ async function sendMessage(tabId) {
     // Set tab to generating state
     setTabGenerating(tabId, true);
 
-    // Create unique ID for this message
-    const messageId = `msg-${tabId}-${Date.now()}`;
-
-    // Create assistant message container
-    const assistantMsg = document.createElement('div');
-    assistantMsg.className = 'message assistant';
-    assistantMsg.innerHTML = `
-        <div class="message-label">ASSISTANT</div>
-        <div class="message-content" id="${messageId}"></div>
-    `;
-    chatContainer.appendChild(assistantMsg);
-    chatContainer.scrollTop = chatContainer.scrollHeight;
-
     // Determine notebook type from chat container ID
     const notebookType = getNotebookTypeFromContainer(chatContainer);
 
@@ -325,7 +320,7 @@ async function sendMessage(tabId) {
     const messages = getConversationHistory(chatContainer);
 
     // Stream response from backend
-    await streamChatResponse(messageId, messages, chatContainer, notebookType, tabId);
+    await streamChatResponse(messages, chatContainer, notebookType, tabId);
 
     // Re-enable input and mark generation as complete
     input.disabled = false;
@@ -366,8 +361,8 @@ function getConversationHistory(chatContainer) {
             if (label === 'user') {
                 messages.push({ role: 'user', content: content });
             } else if (label === 'assistant') {
-                // Don't include the currently streaming message
-                if (!content.includes('streaming-content-')) {
+                // Don't include empty or special messages
+                if (content.trim() && !content.includes('msg-')) {
                     messages.push({ role: 'assistant', content: content });
                 }
             }
@@ -377,27 +372,31 @@ function getConversationHistory(chatContainer) {
     return messages;
 }
 
-async function streamChatResponse(messageId, messages, chatContainer, notebookType, tabId) {
-    const streamingContent = document.getElementById(messageId);
-    if (!streamingContent) return;
-
+async function streamChatResponse(messages, chatContainer, notebookType, tabId) {
     const currentSettings = getSettings();
-    const backendEndpoint = 'http://localhost:8000/api';  // Our FastAPI backend
-    const llmEndpoint = currentSettings.endpoint || 'https://api.openai.com/v1';  // User's LLM endpoint
+    const backendEndpoint = 'http://localhost:8000/api';
+    const llmEndpoint = currentSettings.endpoint || 'https://api.openai.com/v1';
+
+    // Determine which model to use
+    let modelToUse = currentSettings.model || 'gpt-4';
+    if (notebookType && currentSettings.models && currentSettings.models[notebookType]) {
+        modelToUse = currentSettings.models[notebookType];
+    }
 
     try {
         const response = await fetch(`${backendEndpoint}/chat/stream`, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 messages: messages,
                 notebook_type: notebookType,
                 stream: true,
                 endpoint: llmEndpoint,
                 token: currentSettings.token || null,
-                model: currentSettings.model || 'gpt-4'
+                model: modelToUse,
+                e2b_key: currentSettings.e2bKey || null,
+                serper_key: currentSettings.serperKey || null,
+                notebook_id: tabId.toString()  // Send unique tab ID for sandbox sessions
             })
         });
 
@@ -409,6 +408,7 @@ async function streamChatResponse(messageId, messages, chatContainer, notebookTy
         const decoder = new TextDecoder();
         let buffer = '';
         let fullResponse = '';
+        let currentMessageEl = null;
 
         while (true) {
             const { done, value } = await reader.read();
@@ -422,48 +422,206 @@ async function streamChatResponse(messageId, messages, chatContainer, notebookTy
                 if (line.startsWith('data: ')) {
                     const data = JSON.parse(line.slice(6));
 
-                    if (data.type === 'content') {
-                        fullResponse += data.content;
-                        streamingContent.innerHTML = parseMarkdown(fullResponse);
-                        chatContainer.scrollTop = chatContainer.scrollHeight;
-                    } else if (data.type === 'done') {
-                        // Check for new action token format: <action:type>message</action>
-                        const actionMatch = fullResponse.match(/<action:(agent|code|research|chat)>([\s\S]*?)<\/action>/i);
-                        if (actionMatch) {
-                            const action = actionMatch[1].toLowerCase();
-                            const actionMessage = actionMatch[2].trim();
-
-                            // Remove action token from display
-                            fullResponse = fullResponse.replace(/<action:(agent|code|research|chat)>[\s\S]*?<\/action>/i, '').trim();
-
-                            // If the response is empty after removing action token, remove the entire assistant message
-                            if (fullResponse.length === 0) {
-                                const assistantMsg = streamingContent.closest('.message.assistant');
-                                if (assistantMsg) {
-                                    assistantMsg.remove();
-                                }
-                            } else {
-                                streamingContent.innerHTML = parseMarkdown(fullResponse);
-                            }
-
-                            // Handle action and get the tab ID, then show widget with that ID
-                            handleActionToken(action, actionMessage, (targetTabId) => {
-                                showActionWidget(chatContainer, action, actionMessage, targetTabId);
-                            });
+                    // Handle different message types from backend
+                    if (data.type === 'thinking') {
+                        // Assistant thinking - create message if not exists
+                        if (!currentMessageEl) {
+                            currentMessageEl = createAssistantMessage(chatContainer);
                         }
+                        appendToMessage(currentMessageEl, parseMarkdown(data.content));
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
+
+                    } else if (data.type === 'code') {
+                        // Code execution result - update the last code cell
+                        updateLastCodeCell(chatContainer, data.output, data.error, data.images);
+                        currentMessageEl = null;  // Reset for next thinking
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
+
+                    } else if (data.type === 'code_start') {
+                        // Code cell starting execution
+                        createCodeCell(chatContainer, data.code, '⏳ Executing...', false);
+                        currentMessageEl = null;
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
+
+                    } else if (data.type === 'generating') {
+                        // Still generating - no action needed
+
+                    } else if (data.type === 'status') {
+                        // Research status update
+                        createStatusMessage(chatContainer, data.message, data.iteration, data.total_iterations);
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
+
+                    } else if (data.type === 'queries') {
+                        // Research queries generated
+                        createQueriesMessage(chatContainer, data.queries, data.iteration);
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
+
+                    } else if (data.type === 'progress') {
+                        // Research progress
+                        updateProgress(chatContainer, data.message, data.websites_visited, data.max_websites);
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
+
+                    } else if (data.type === 'source') {
+                        // Research source found
+                        createSourceMessage(chatContainer, data.title, data.url, data.analysis, data.finding_count);
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
+
+                    } else if (data.type === 'assessment') {
+                        // Research completeness assessment
+                        createAssessmentMessage(chatContainer, data.sufficient, data.missing_aspects, data.findings_count);
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
+
+                    } else if (data.type === 'report') {
+                        // Final research report
+                        createReportMessage(chatContainer, data.content, data.sources_count, data.websites_visited);
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
+
+                    } else if (data.type === 'content') {
+                        // Regular streaming content (non-code notebooks)
+                        if (!currentMessageEl) {
+                            currentMessageEl = createAssistantMessage(chatContainer);
+                        }
+                        fullResponse += data.content;
+                        appendToMessage(currentMessageEl, parseMarkdown(fullResponse));
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
+
+                    } else if (data.type === 'done') {
+                        // Check for action tokens in regular notebooks
+                        console.log('Done event, fullResponse:', fullResponse);
+                        if (fullResponse) {
+                            const actionMatch = fullResponse.match(/<action:(agent|code|research|chat)>([\s\S]*?)<\/action>/i);
+                            console.log('Action match:', actionMatch);
+                            if (actionMatch) {
+                                const action = actionMatch[1].toLowerCase();
+                                const actionMessage = actionMatch[2].trim();
+                                console.log('Action detected:', action, 'Message:', actionMessage);
+
+                                // Remove action token from fullResponse
+                                const cleanedResponse = fullResponse.replace(/<action:(agent|code|research|chat)>[\s\S]*?<\/action>/i, '').trim();
+
+                                // Update the display to remove action tags
+                                if (cleanedResponse.length === 0 && currentMessageEl) {
+                                    currentMessageEl.remove();
+                                } else if (currentMessageEl) {
+                                    // Clear and replace the entire message content
+                                    const messageContent = currentMessageEl.querySelector('.message-content');
+                                    if (messageContent) {
+                                        messageContent.innerHTML = parseMarkdown(cleanedResponse);
+                                    }
+                                }
+
+                                handleActionToken(action, actionMessage, (targetTabId) => {
+                                    showActionWidget(chatContainer, action, actionMessage, targetTabId);
+                                });
+                            }
+                        }
+
                     } else if (data.type === 'error') {
-                        streamingContent.innerHTML = `<span style="color: #c62828;">Error: ${escapeHtml(data.content)}</span>`;
+                        const errorDiv = document.createElement('div');
+                        errorDiv.className = 'message assistant';
+                        errorDiv.innerHTML = `
+                            <div class="message-label">ERROR</div>
+                            <div class="message-content" style="color: #c62828;">${escapeHtml(data.content)}</div>
+                        `;
+                        chatContainer.appendChild(errorDiv);
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
                     }
                 }
             }
         }
     } catch (error) {
-        streamingContent.textContent = `Connection error: ${error.message}. Check that the backend is running and the endpoint is correct in settings.`;
-        streamingContent.style.color = '#c62828';
-        // Clear generating state on error
+        const errorDiv = document.createElement('div');
+        errorDiv.className = 'message assistant';
+        errorDiv.innerHTML = `
+            <div class="message-label">ERROR</div>
+            <div class="message-content" style="color: #c62828;">Connection error: ${escapeHtml(error.message)}</div>
+        `;
+        chatContainer.appendChild(errorDiv);
         if (tabId) {
             setTabGenerating(tabId, false);
         }
+    }
+}
+
+function createAssistantMessage(chatContainer) {
+    const msg = document.createElement('div');
+    msg.className = 'message assistant';
+    msg.innerHTML = `
+        <div class="message-label">ASSISTANT</div>
+        <div class="message-content"></div>
+    `;
+    chatContainer.appendChild(msg);
+    return msg;
+}
+
+function appendToMessage(messageEl, content) {
+    const contentEl = messageEl.querySelector('.message-content');
+    if (contentEl) {
+        contentEl.innerHTML = content;
+    }
+}
+
+function createCodeCell(chatContainer, code, output, isError) {
+    const codeCell = document.createElement('div');
+    codeCell.className = 'code-cell';
+
+    let outputHtml = '';
+    if (output) {
+        outputHtml = `<div class="code-cell-output${isError ? ' error' : ''}">${escapeHtml(output)}</div>`;
+    }
+
+    codeCell.innerHTML = `
+        <div class="code-cell-label">CODE</div>
+        <div class="code-cell-code"><pre><code class="language-python">${escapeHtml(code)}</code></pre></div>
+        ${outputHtml}
+    `;
+    chatContainer.appendChild(codeCell);
+
+    // Apply syntax highlighting
+    if (typeof Prism !== 'undefined') {
+        const codeBlock = codeCell.querySelector('code.language-python');
+        if (codeBlock) {
+            Prism.highlightElement(codeBlock);
+        }
+    }
+}
+
+function updateLastCodeCell(chatContainer, output, isError, images) {
+    const codeCells = chatContainer.querySelectorAll('.code-cell');
+    if (codeCells.length === 0) return;
+
+    const lastCell = codeCells[codeCells.length - 1];
+
+    // Remove existing output if any
+    const existingOutput = lastCell.querySelector('.code-cell-output');
+    if (existingOutput) {
+        existingOutput.remove();
+    }
+
+    // Add images if any
+    if (images && images.length > 0) {
+        for (const img of images) {
+            const imgDiv = document.createElement('div');
+            imgDiv.className = 'code-cell-image';
+
+            if (img.type === 'png' || img.type === 'jpeg') {
+                const imgEl = document.createElement('img');
+                imgEl.src = `data:image/${img.type};base64,${img.data}`;
+                imgDiv.appendChild(imgEl);
+            } else if (img.type === 'svg') {
+                imgDiv.innerHTML = atob(img.data);
+            }
+
+            lastCell.appendChild(imgDiv);
+        }
+    }
+
+    // Add text output
+    if (output) {
+        const outputDiv = document.createElement('div');
+        outputDiv.className = `code-cell-output${isError ? ' error' : ''}`;
+        outputDiv.textContent = output;
+        lastCell.appendChild(outputDiv);
     }
 }
 
@@ -565,6 +723,14 @@ function openSettings() {
     document.getElementById('setting-endpoint').value = settings.endpoint || '';
     document.getElementById('setting-token').value = settings.token || '';
     document.getElementById('setting-model').value = settings.model || 'gpt-4';
+    document.getElementById('setting-e2b-key').value = settings.e2bKey || '';
+    document.getElementById('setting-serper-key').value = settings.serperKey || '';
+
+    // Populate notebook-specific models
+    document.getElementById('setting-model-agent').value = settings.models?.agent || '';
+    document.getElementById('setting-model-code').value = settings.models?.code || '';
+    document.getElementById('setting-model-research').value = settings.models?.research || '';
+    document.getElementById('setting-model-chat').value = settings.models?.chat || '';
 
     // Clear any status message
     const status = document.getElementById('settingsStatus');
@@ -580,6 +746,14 @@ function saveSettings() {
     const endpoint = document.getElementById('setting-endpoint').value.trim();
     const token = document.getElementById('setting-token').value.trim();
     const model = document.getElementById('setting-model').value.trim();
+    const e2bKey = document.getElementById('setting-e2b-key').value.trim();
+    const serperKey = document.getElementById('setting-serper-key').value.trim();
+
+    // Get notebook-specific models
+    const modelAgent = document.getElementById('setting-model-agent').value.trim();
+    const modelCode = document.getElementById('setting-model-code').value.trim();
+    const modelResearch = document.getElementById('setting-model-research').value.trim();
+    const modelChat = document.getElementById('setting-model-chat').value.trim();
 
     // Validate endpoint
     if (!endpoint) {
@@ -597,6 +771,14 @@ function saveSettings() {
     settings.endpoint = endpoint;
     settings.token = token;
     settings.model = model;
+    settings.e2bKey = e2bKey;
+    settings.serperKey = serperKey;
+    settings.models = {
+        agent: modelAgent,
+        code: modelCode,
+        research: modelResearch,
+        chat: modelChat
+    };
 
     // Save to localStorage
     localStorage.setItem('productive_settings', JSON.stringify(settings));

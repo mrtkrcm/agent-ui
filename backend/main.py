@@ -2,12 +2,34 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import List, Optional, Dict
 import json
 import httpx
 import os
 
 app = FastAPI(title="Productive API")
+
+# For code execution
+try:
+    from e2b_code_interpreter import Sandbox
+    from code import stream_code_execution
+    from openai import OpenAI
+    E2B_AVAILABLE = True
+except ImportError:
+    E2B_AVAILABLE = False
+    print("Warning: E2B not available. Code execution will be disabled.")
+
+# For research
+try:
+    from research import stream_research
+    RESEARCH_AVAILABLE = True
+except ImportError:
+    RESEARCH_AVAILABLE = False
+    print("Warning: Research dependencies not available. Install with: pip install trafilatura requests")
+
+# Session management for sandboxes
+SANDBOXES: Dict[str, any] = {}
+SANDBOX_TIMEOUT = 300
 
 # CORS middleware for frontend connection
 app.add_middleware(
@@ -60,15 +82,26 @@ Your role is to:
 
 Focus on being proactive, organized, and thorough in completing multi-step workflows.
 """,
-    "code": """You are a coding and data analysis assistant.
+    "code": """You are a coding assistant with access to a Python code execution environment.
 
 Your role is to:
-- Help write, debug, and explain code
-- Analyze data and provide insights
-- Suggest best practices and optimizations
-- Provide code examples with clear explanations
+- Write and execute Python code to solve problems
+- Analyze data and create visualizations
+- Debug code and explain errors
+- Break down complex tasks into executable steps
 
-Focus on being precise, technical, and practical in your coding assistance.
+You have access to a Jupyter kernel with these packages:
+pandas, matplotlib, numpy, scipy, scikit-learn, seaborn, plotly, requests, beautifulsoup4, and more.
+
+Use the execute_code tool to run Python code. The execution environment is stateful - variables and imports persist between calls.
+
+When solving problems:
+1. Break down the task into logical steps
+2. Execute code incrementally
+3. Check outputs before proceeding
+4. Create clear visualizations when helpful
+
+Focus on being precise, practical, and thorough in your coding assistance.
 """,
     "research": """You are a research assistant specialized in deep analysis and information gathering.
 
@@ -105,6 +138,89 @@ class ChatRequest(BaseModel):
     endpoint: str  # User's configured LLM endpoint
     token: Optional[str] = None  # Optional auth token
     model: Optional[str] = "gpt-4"  # Model name
+    e2b_key: Optional[str] = None  # E2B API key for code execution
+    serper_key: Optional[str] = None  # Serper API key for research
+    notebook_id: Optional[str] = None  # Unique notebook/tab ID for session management
+
+
+async def stream_code_notebook(
+    messages: List[dict],
+    endpoint: str,
+    token: Optional[str],
+    model: str,
+    e2b_key: str,
+    session_id: str
+):
+    """Handle code notebook with execution capabilities"""
+
+    if not E2B_AVAILABLE:
+        yield f"data: {json.dumps({'type': 'error', 'content': 'E2B not available. Install with: pip install e2b-code-interpreter'})}\n\n"
+        return
+
+    if not e2b_key:
+        yield f"data: {json.dumps({'type': 'error', 'content': 'E2B API key required for code execution. Please configure in settings.'})}\n\n"
+        return
+
+    try:
+        # Create or reuse sandbox for this session
+        if session_id not in SANDBOXES:
+            os.environ["E2B_API_KEY"] = e2b_key
+            SANDBOXES[session_id] = Sandbox.create(timeout=SANDBOX_TIMEOUT)
+
+        sbx = SANDBOXES[session_id]
+
+        # Create OpenAI client with user's endpoint
+        client = OpenAI(base_url=endpoint, api_key=token)
+
+        # Stream code execution
+        for update in stream_code_execution(client, model, messages, sbx):
+            # Forward updates to frontend
+            yield f"data: {json.dumps(update)}\n\n"
+
+    except Exception as e:
+        import traceback
+        error_message = f"Code execution error: {str(e)}\n{traceback.format_exc()}"
+        print(error_message)
+        yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
+
+
+async def stream_research_notebook(
+    messages: List[dict],
+    endpoint: str,
+    token: Optional[str],
+    model: str,
+    serper_key: str
+):
+    """Handle research notebook with web search"""
+
+    if not RESEARCH_AVAILABLE:
+        yield f"data: {json.dumps({'type': 'error', 'content': 'Research dependencies not available. Install with: pip install trafilatura requests'})}\n\n"
+        return
+
+    if not serper_key:
+        yield f"data: {json.dumps({'type': 'error', 'content': 'Serper API key required for research. Please configure in settings.'})}\n\n"
+        return
+
+    try:
+        # Get the research question from the last user message
+        question = messages[-1]['content'] if messages else ""
+
+        if not question:
+            yield f"data: {json.dumps({'type': 'error', 'content': 'No research question provided'})}\n\n"
+            return
+
+        # Create OpenAI client
+        client = OpenAI(base_url=endpoint, api_key=token)
+
+        # Stream research
+        for update in stream_research(client, model, question, serper_key):
+            yield f"data: {json.dumps(update)}\n\n"
+
+    except Exception as e:
+        import traceback
+        error_message = f"Research error: {str(e)}\n{traceback.format_exc()}"
+        print(error_message)
+        yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
 
 
 async def stream_chat_response(
@@ -193,6 +309,9 @@ async def stream_chat_response(
                             # Skip malformed JSON
                             continue
 
+                # Always send done event after stream completes (in case LLM didn't send [DONE])
+                yield f"data: {json.dumps({'type': 'done'})}\n\n"
+
     except httpx.RequestError as e:
         error_message = f"Connection error to LLM endpoint: {str(e)}"
         print(f"HTTP Request Error: {e}")
@@ -231,6 +350,47 @@ async def chat_stream(request: ChatRequest):
     # Convert Pydantic models to dicts
     messages = [{"role": msg.role, "content": msg.content} for msg in request.messages]
 
+    # Route to code execution handler for code notebooks
+    if request.notebook_type == "code":
+        # Use notebook_id as session key, fallback to "default" if not provided
+        session_id = request.notebook_id or "default"
+
+        return StreamingResponse(
+            stream_code_notebook(
+                messages,
+                request.endpoint,
+                request.token,
+                request.model or "gpt-4",
+                request.e2b_key or "",
+                session_id
+            ),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            }
+        )
+
+    # Route to research handler for research notebooks
+    if request.notebook_type == "research":
+        return StreamingResponse(
+            stream_research_notebook(
+                messages,
+                request.endpoint,
+                request.token,
+                request.model or "gpt-4",
+                request.serper_key or ""
+            ),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            }
+        )
+
+    # Regular chat for other notebook types
     return StreamingResponse(
         stream_chat_response(
             messages,
