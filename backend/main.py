@@ -101,6 +101,23 @@ When solving problems:
 3. Check outputs before proceeding
 4. Create clear visualizations when helpful
 
+IMPORTANT: When you generate plots/figures, they are automatically named as figure_1, figure_2, etc. The execution output will show which figures were created (e.g., "[Generated figures: figure_1, figure_2]").
+
+When you have completed the task, always provide a summary using the <result> tag. To include figures in your result, use self-closing figure tags like <figure_1>, <figure_2>, <figure_3> etc. (they will be replaced with actual images):
+
+Example:
+<result>
+Created a sine and cosine plot from 0 to 2π:
+
+<figure_1>
+
+The plot shows both functions overlaid on the same axes.
+</result>
+
+IMPORTANT: Use self-closing tags like <figure_1> (NOT </figure_1> or <figure_1></figure_1>). Each tag will be replaced with the actual image.
+
+The result will be sent back to the command center with embedded images.
+
 Focus on being precise, practical, and thorough in your coding assistance.
 """,
     "research": """You are a research assistant specialized in deep analysis and information gathering.
@@ -172,8 +189,14 @@ async def stream_code_notebook(
         # Create OpenAI client with user's endpoint
         client = OpenAI(base_url=endpoint, api_key=token)
 
+        # Add system prompt for code notebook
+        system_prompt = SYSTEM_PROMPTS["code"]
+        full_messages = [
+            {"role": "system", "content": system_prompt}
+        ] + messages
+
         # Stream code execution
-        for update in stream_code_execution(client, model, messages, sbx):
+        for update in stream_code_execution(client, model, full_messages, sbx):
             # Forward updates to frontend
             yield f"data: {json.dumps(update)}\n\n"
 

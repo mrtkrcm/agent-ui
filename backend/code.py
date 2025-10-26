@@ -3,6 +3,7 @@ Code notebook backend - handles code execution with E2B
 """
 import json
 import os
+import re
 from typing import List, Dict, Optional
 from e2b_code_interpreter import Sandbox
 
@@ -89,6 +90,8 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
     """
     turns = 0
     done = False
+    figure_counter = 0  # Track figure numbers
+    figure_data = {}  # Store figure data by name for result rendering
 
     while not done and turns < MAX_TURNS:
         turns += 1
@@ -110,9 +113,24 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
         content = assistant_message.content or ""
         tool_calls = assistant_message.tool_calls or []
 
-        # Send thinking if there's content
-        if content.strip():
-            yield format_thinking_cell(content)
+        # Check for result tags
+        result_match = re.search(r'<result>(.*?)</result>', content, re.DOTALL | re.IGNORECASE)
+        result_content = None
+        thinking_content = content
+
+        if result_match:
+            print("RESULT:", content)
+            result_content = result_match.group(1).strip()
+            # Remove result tags from thinking display
+            thinking_content = re.sub(r'<result>.*?</result>', '', content, flags=re.DOTALL | re.IGNORECASE).strip()
+
+        # Send thinking if there's content (excluding result tags)
+        if thinking_content.strip():
+            yield format_thinking_cell(thinking_content)
+
+        # Send result as a special highlighted message in the CODE notebook
+        if result_content:
+            yield {"type": "result_preview", "content": result_content, "figures": figure_data}
 
         # Handle tool calls
         if tool_calls:
@@ -135,15 +153,29 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
                         output = parse_execution_result(execution)
                         has_error = execution.error is not None
 
-                        # Extract images
+                        # Extract images and assign figure names
                         images = []
+                        figure_names = []
                         for result in execution.results:
-                            if result.png:
-                                images.append({"type": "png", "data": result.png})
-                            elif result.jpeg:
-                                images.append({"type": "jpeg", "data": result.jpeg})
-                            elif result.svg:
-                                images.append({"type": "svg", "data": result.svg})
+                            if result.png or result.jpeg or result.svg:
+                                figure_counter += 1
+                                figure_name = f"figure_{figure_counter}"
+                                figure_names.append(figure_name)
+
+                                if result.png:
+                                    images.append({"type": "png", "data": result.png, "name": figure_name})
+                                    figure_data[figure_name] = {"type": "png", "data": result.png}
+                                elif result.jpeg:
+                                    images.append({"type": "jpeg", "data": result.jpeg, "name": figure_name})
+                                    figure_data[figure_name] = {"type": "jpeg", "data": result.jpeg}
+                                elif result.svg:
+                                    images.append({"type": "svg", "data": result.svg, "name": figure_name})
+                                    figure_data[figure_name] = {"type": "svg", "data": result.svg}
+
+                        # Add figure info to output for LLM
+                        if figure_names:
+                            figure_info = f"\n[Generated figures: {', '.join(figure_names)}]"
+                            output = (output + figure_info) if output else figure_info.strip()
 
                         # Send execution result
                         yield format_code_cell(code, output, has_error, images)
@@ -176,6 +208,10 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
             # No tool calls - we're done
             messages.append({"role": "assistant", "content": content})
             done = True
+
+        # If we found a result tag, send it with figure data
+        if result_content:
+            yield {"type": "result", "content": result_content, "figures": figure_data}
 
         # Yield generating state between turns
         if not done:

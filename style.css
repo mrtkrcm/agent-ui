@@ -444,7 +444,7 @@ body {
     background: #fafafa;
     border-top: 1px solid #ccc;
     display: flex;
-    justify-content: center;
+    flex-direction: column;
     align-items: center;
 }
 
@@ -457,6 +457,18 @@ body {
 .code-cell-image svg {
     max-width: 100%;
     height: auto;
+}
+
+.figure-label {
+    font-size: 10px;
+    font-weight: 500;
+    color: #666;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 8px;
+    padding: 4px 8px;
+    background: #e0e0e0;
+    border-radius: 3px;
 }
 
 .input-area {
@@ -722,6 +734,77 @@ body {
     border-radius: 3px;
     font-style: italic;
     line-height: 1.4;
+}
+
+.action-widget-result {
+    margin-top: 10px;
+    padding: 10px 0;
+    font-size: 12px;
+    line-height: 1.6;
+    color: #1a1a1a;
+}
+
+.action-widget-result-header {
+    font-size: 11px;
+    font-weight: 600;
+    color: #666;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #e0e0e0;
+}
+
+.action-widget-result img {
+    max-width: 100%;
+    max-height: 400px;
+    height: auto;
+    margin: 8px 0;
+    border-radius: 3px;
+    cursor: pointer;
+    transition: opacity 0.2s;
+}
+
+.action-widget-result img:hover {
+    opacity: 0.85;
+}
+
+/* Result Preview in CODE notebook */
+.result-preview {
+    margin: 16px 0;
+    border: 2px solid #1b5e20;
+    border-radius: 4px;
+    overflow: hidden;
+    background: #e8f5e9;
+}
+
+.result-preview-label {
+    font-size: 10px;
+    font-weight: 500;
+    color: #1b5e20;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    padding: 8px 12px;
+    background: #c8e6c9;
+    border-bottom: 1px solid #1b5e20;
+}
+
+.result-preview-content {
+    padding: 12px 15px;
+    color: #1a1a1a;
+    line-height: 1.6;
+    font-size: 13px;
+    background: white;
+}
+
+.result-preview-content img {
+    max-height: 400px;
+    cursor: pointer;
+    transition: opacity 0.2s;
+}
+
+.result-preview-content img:hover {
+    opacity: 0.85;
 }
 
 @media (max-width: 1024px) {

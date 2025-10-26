@@ -15,6 +15,9 @@ let settings = {
     }
 };
 
+// Track action widgets for result updates (maps tabId -> widget element)
+const actionWidgets = {};
+
 // Track notebook counters for each type
 let notebookCounters = {
     'agent': 0,
@@ -446,6 +449,57 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                     } else if (data.type === 'generating') {
                         // Still generating - no action needed
 
+                    } else if (data.type === 'result') {
+                        // Notebook result - update command center widget
+                        updateActionWidgetWithResult(tabId, data.content, data.figures);
+
+                    } else if (data.type === 'result_preview') {
+                        // Show result in CODE notebook as highlighted message
+                        // Replace <figure_x> tags with placeholders BEFORE markdown processing
+                        let previewContent = data.content;
+                        const figurePlaceholders = {};
+
+                        if (data.figures) {
+                            for (const [figureName, figureData] of Object.entries(data.figures)) {
+                                const placeholderId = `\n\n__FIGURE_${figureName}__\n\n`;
+                                figurePlaceholders[placeholderId.trim()] = figureData;
+
+                                // Handle both <figure_x> self-closing and <figure_x></figure_x> pairs
+                                // First replace paired tags, preserving them as block elements
+                                const pairedTag = new RegExp(`<${figureName}></${figureName}>`, 'gi');
+                                previewContent = previewContent.replace(pairedTag, placeholderId);
+
+                                // Then replace remaining self-closing tags or orphaned closing tags
+                                const singleTag = new RegExp(`</?${figureName}>`, 'gi');
+                                previewContent = previewContent.replace(singleTag, placeholderId);
+                            }
+                        }
+
+                        // Process markdown
+                        let html = parseMarkdown(previewContent);
+
+                        // Replace placeholders with actual images AFTER markdown processing
+                        for (const [placeholderId, figureData] of Object.entries(figurePlaceholders)) {
+                            let imageHtml = '';
+                            if (figureData.type === 'png' || figureData.type === 'jpeg') {
+                                imageHtml = `<img src="data:image/${figureData.type};base64,${figureData.data}" style="max-width: 100%; height: auto; border-radius: 4px; margin: 12px 0; display: block;" onclick="openImageModal(this.src)">`;
+                            } else if (figureData.type === 'svg') {
+                                imageHtml = `<div style="margin: 12px 0;">${atob(figureData.data)}</div>`;
+                            }
+                            // Replace both the placeholder with newlines and any paragraph-wrapped version
+                            html = html.replace(new RegExp(`<p>${placeholderId}</p>`, 'g'), imageHtml);
+                            html = html.replace(new RegExp(placeholderId, 'g'), imageHtml);
+                        }
+
+                        const resultDiv = document.createElement('div');
+                        resultDiv.className = 'result-preview';
+                        resultDiv.innerHTML = `
+                            <div class="result-preview-label">RESULT SUMMARY</div>
+                            <div class="result-preview-content">${html}</div>
+                        `;
+                        chatContainer.appendChild(resultDiv);
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
+
                     } else if (data.type === 'status') {
                         // Research status update
                         createStatusMessage(chatContainer, data.message, data.iteration, data.total_iterations);
@@ -487,14 +541,11 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
 
                     } else if (data.type === 'done') {
                         // Check for action tokens in regular notebooks
-                        console.log('Done event, fullResponse:', fullResponse);
                         if (fullResponse) {
                             const actionMatch = fullResponse.match(/<action:(agent|code|research|chat)>([\s\S]*?)<\/action>/i);
-                            console.log('Action match:', actionMatch);
                             if (actionMatch) {
                                 const action = actionMatch[1].toLowerCase();
                                 const actionMessage = actionMatch[2].trim();
-                                console.log('Action detected:', action, 'Message:', actionMessage);
 
                                 // Remove action token from fullResponse
                                 const cleanedResponse = fullResponse.replace(/<action:(agent|code|research|chat)>[\s\S]*?<\/action>/i, '').trim();
@@ -604,12 +655,22 @@ function updateLastCodeCell(chatContainer, output, isError, images) {
             const imgDiv = document.createElement('div');
             imgDiv.className = 'code-cell-image';
 
+            // Add figure label if available
+            if (img.name) {
+                const label = document.createElement('div');
+                label.className = 'figure-label';
+                label.textContent = img.name;
+                imgDiv.appendChild(label);
+            }
+
             if (img.type === 'png' || img.type === 'jpeg') {
                 const imgEl = document.createElement('img');
                 imgEl.src = `data:image/${img.type};base64,${img.data}`;
                 imgDiv.appendChild(imgEl);
             } else if (img.type === 'svg') {
-                imgDiv.innerHTML = atob(img.data);
+                const svgContainer = document.createElement('div');
+                svgContainer.innerHTML = atob(img.data);
+                imgDiv.appendChild(svgContainer);
             }
 
             lastCell.appendChild(imgDiv);
@@ -646,6 +707,65 @@ function showActionWidget(chatContainer, action, message, targetTabId) {
 
     chatContainer.appendChild(widget);
     chatContainer.scrollTop = chatContainer.scrollHeight;
+
+    // Store widget for later updates
+    actionWidgets[targetTabId] = widget;
+}
+
+function updateActionWidgetWithResult(tabId, resultContent, figures) {
+    const widget = actionWidgets[tabId];
+    if (!widget) return;
+
+    // Update status text
+    const statusText = widget.querySelector('.action-widget-text');
+    if (statusText) {
+        statusText.textContent = statusText.textContent.replace('Opening', 'Completed');
+    }
+
+    // Replace <figure_x> tags with placeholders BEFORE markdown processing
+    let processedContent = resultContent;
+    const figurePlaceholders = {};
+
+    if (figures) {
+        for (const [figureName, figureData] of Object.entries(figures)) {
+            const placeholderId = `\n\n__FIGURE_${figureName}__\n\n`;
+            figurePlaceholders[placeholderId.trim()] = figureData;
+
+            // Handle both <figure_x> self-closing and <figure_x></figure_x> pairs
+            // First replace paired tags, preserving them as block elements
+            const pairedTag = new RegExp(`<${figureName}></${figureName}>`, 'gi');
+            processedContent = processedContent.replace(pairedTag, placeholderId);
+
+            // Then replace remaining self-closing tags or orphaned closing tags
+            const singleTag = new RegExp(`</?${figureName}>`, 'gi');
+            processedContent = processedContent.replace(singleTag, placeholderId);
+        }
+    }
+
+    // Process markdown
+    let html = parseMarkdown(processedContent);
+
+    // Replace placeholders with actual images AFTER markdown processing
+    for (const [placeholderId, figureData] of Object.entries(figurePlaceholders)) {
+        let imageHtml = '';
+        if (figureData.type === 'png' || figureData.type === 'jpeg') {
+            imageHtml = `<img src="data:image/${figureData.type};base64,${figureData.data}" style="max-width: 100%; height: auto; border-radius: 4px; margin: 12px 0; display: block;" onclick="openImageModal(this.src)">`;
+        } else if (figureData.type === 'svg') {
+            imageHtml = `<div style="margin: 12px 0;">${atob(figureData.data)}</div>`;
+        }
+        // Replace both the placeholder with newlines and any paragraph-wrapped version
+        html = html.replace(new RegExp(`<p>${placeholderId}</p>`, 'g'), imageHtml);
+        html = html.replace(new RegExp(placeholderId, 'g'), imageHtml);
+    }
+
+    // Add result section with header
+    const resultDiv = document.createElement('div');
+    resultDiv.className = 'action-widget-result';
+    resultDiv.innerHTML = `
+        <div class="action-widget-result-header">RESULT</div>
+        ${html}
+    `;
+    widget.appendChild(resultDiv);
 }
 
 function handleActionToken(action, message, callback) {
@@ -701,6 +821,15 @@ function parseMarkdown(text) {
 
     // Italic (*text*)
     html = html.replace(/\*([^\*]+)\*/g, '<em>$1</em>');
+
+    // Paragraphs (double newline creates new paragraph)
+    html = html.split('\n\n').map(para => {
+        para = para.trim();
+        if (para.startsWith('<pre>') || para.startsWith('__FIGURE_')) {
+            return para; // Don't wrap code blocks or figure placeholders
+        }
+        return para ? `<p>${para.replace(/\n/g, '<br>')}</p>` : '';
+    }).join('\n');
 
     return html;
 }
@@ -801,4 +930,48 @@ function showSettingsStatus(message, type) {
 // Export settings for use in API calls
 function getSettings() {
     return settings;
+}
+
+// Image modal for click-to-zoom
+function openImageModal(src) {
+    // Create modal if it doesn't exist
+    let modal = document.getElementById('imageModal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'imageModal';
+        modal.style.cssText = `
+            display: none;
+            position: fixed;
+            z-index: 10000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.9);
+            cursor: pointer;
+        `;
+        modal.onclick = function() {
+            modal.style.display = 'none';
+        };
+
+        const img = document.createElement('img');
+        img.id = 'imageModalContent';
+        img.style.cssText = `
+            margin: auto;
+            display: block;
+            max-width: 95%;
+            max-height: 95%;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        `;
+        modal.appendChild(img);
+        document.body.appendChild(modal);
+    }
+
+    // Show modal with image
+    const modalImg = document.getElementById('imageModalContent');
+    modalImg.src = src;
+    modal.style.display = 'block';
 }
