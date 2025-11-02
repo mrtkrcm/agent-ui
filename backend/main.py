@@ -128,6 +128,26 @@ Your role is to:
 - Provide well-structured, evidence-based answers
 - Identify key insights and trends
 
+When presenting your final research report:
+1. Be CONCISE - focus on key findings, not lengthy explanations
+2. Use TABLES wherever possible to structure information clearly
+3. Use markdown table syntax for comparisons, lists of facts, statistics, etc.
+4. Example table format:
+   | Category | Details |
+   |----------|---------|
+   | Item 1   | Data    |
+   | Item 2   | Data    |
+
+5. Only use prose for context and synthesis that can't be tabulated
+
+When you have completed your research, wrap your final report in <result> tags:
+
+<result>
+Your concise, table-based report here
+</result>
+
+The report will be sent back to the main interface.
+
 Focus on being comprehensive, analytical, and well-sourced in your research.
 """,
     "chat": """You are a conversational AI assistant.
@@ -157,7 +177,17 @@ class ChatRequest(BaseModel):
     model: Optional[str] = "gpt-4"  # Model name
     e2b_key: Optional[str] = None  # E2B API key for code execution
     serper_key: Optional[str] = None  # Serper API key for research
+    research_sub_agent_model: Optional[str] = None  # Smaller model for research sub-tasks
+    research_parallel_workers: Optional[int] = None  # Number of parallel workers for research
+    research_max_websites: Optional[int] = None  # Max websites to analyze per research session
     notebook_id: Optional[str] = None  # Unique notebook/tab ID for session management
+
+
+class TitleRequest(BaseModel):
+    query: str
+    endpoint: str  # User's configured LLM endpoint
+    token: Optional[str] = None  # Optional auth token
+    model: Optional[str] = "gpt-4"  # Model name
 
 
 async def stream_code_notebook(
@@ -204,7 +234,21 @@ async def stream_code_notebook(
         import traceback
         error_message = f"Code execution error: {str(e)}\n{traceback.format_exc()}"
         print(error_message)
-        yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
+
+        # Check if this is a sandbox timeout error (502)
+        error_str = str(e)
+        if "502" in error_str or "sandbox was not found" in error_str.lower() or "timeout" in error_str.lower():
+            # Remove the timed-out sandbox from cache
+            if session_id in SANDBOXES:
+                try:
+                    SANDBOXES[session_id].kill()
+                except:
+                    pass
+                del SANDBOXES[session_id]
+
+            yield f"data: {json.dumps({'type': 'error', 'content': 'Sandbox timed out and has been deleted. Please run your code again to create a new sandbox.'})}\n\n"
+        else:
+            yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
 
 
 async def stream_research_notebook(
@@ -212,7 +256,10 @@ async def stream_research_notebook(
     endpoint: str,
     token: Optional[str],
     model: str,
-    serper_key: str
+    serper_key: str,
+    sub_agent_model: Optional[str] = None,
+    parallel_workers: Optional[int] = None,
+    max_websites: Optional[int] = None
 ):
     """Handle research notebook with web search"""
 
@@ -235,8 +282,20 @@ async def stream_research_notebook(
         # Create OpenAI client
         client = OpenAI(base_url=endpoint, api_key=token)
 
+        # Get system prompt for research
+        system_prompt = SYSTEM_PROMPTS.get("research", "")
+
+        # Use sub-agent model if provided, otherwise fall back to main model
+        analysis_model = sub_agent_model if sub_agent_model else model
+
+        # Use parallel workers if provided, otherwise default to 8
+        workers = parallel_workers if parallel_workers else 8
+
+        # Use max websites if provided, otherwise default to 50
+        max_sites = max_websites if max_websites else 50
+
         # Stream research
-        for update in stream_research(client, model, question, serper_key):
+        for update in stream_research(client, model, question, serper_key, max_websites=max_sites, system_prompt=system_prompt, sub_agent_model=analysis_model, parallel_workers=workers):
             yield f"data: {json.dumps(update)}\n\n"
 
     except Exception as e:
@@ -358,6 +417,52 @@ async def root():
     }
 
 
+@app.post("/api/generate-title")
+async def generate_title(request: TitleRequest):
+    """Generate a short 2-3 word title for a user query"""
+    try:
+        # Create headers
+        headers = {"Content-Type": "application/json"}
+        if request.token:
+            headers["Authorization"] = f"Bearer {request.token}"
+
+        # Call the LLM to generate a title
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            llm_response = await client.post(
+                f"{request.endpoint}/chat/completions",
+                headers=headers,
+                json={
+                    "model": request.model,
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": "You are a helpful assistant that generates concise 2-3 word titles for user queries. Respond with ONLY the title, no additional text, punctuation, or quotes."
+                        },
+                        {
+                            "role": "user",
+                            "content": f"Generate a 2-3 word title for this query: {request.query}"
+                        }
+                    ],
+                    "temperature": 0.3,
+                    "max_tokens": 20
+                }
+            )
+
+            if llm_response.status_code != 200:
+                raise HTTPException(status_code=llm_response.status_code, detail="LLM API error")
+
+            result = llm_response.json()
+            title = result["choices"][0]["message"]["content"].strip()
+
+            # Remove any quotes that might be in the response
+            title = title.replace('"', '').replace("'", '')
+
+            return {"title": title}
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @app.post("/api/chat/stream")
 async def chat_stream(request: ChatRequest):
     """Proxy streaming chat to user's configured LLM endpoint"""
@@ -403,7 +508,9 @@ async def chat_stream(request: ChatRequest):
                 request.endpoint,
                 request.token,
                 request.model or "gpt-4",
-                request.serper_key or ""
+                request.serper_key or "",
+                request.research_sub_agent_model,
+                request.research_parallel_workers
             ),
             media_type="text/event-stream",
             headers={

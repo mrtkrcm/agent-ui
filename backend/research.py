@@ -162,7 +162,7 @@ Return ONLY a JSON object with this structure:
     return {"sufficient": len(findings) >= 5, "missing_aspects": []}
 
 
-def generate_final_report(client, model: str, user_question: str, findings: List[Dict]) -> str:
+def generate_final_report(client, model: str, user_question: str, findings: List[Dict], system_prompt: str = "") -> str:
     """Generate final research report"""
     findings_text = "\n\n".join([
         f"Source {i+1}: {f['source']}\n{f['analysis']}"
@@ -175,16 +175,11 @@ All information gathered from {len(findings)} sources:
 
 {findings_text}
 
-Write a comprehensive, well-structured report that:
-1. Directly answers the research question
-2. Synthesizes information from multiple sources
-3. Includes specific facts, data, and insights
-4. Cites sources where appropriate (e.g., "According to [source]...")
-5. Is organized with clear sections/paragraphs
-
-Your report:"""
+Write a concise, well-structured report following the guidelines in your system instructions. Remember to use tables where appropriate and wrap your final report in <result> tags."""
 
     messages = [{"role": "user", "content": prompt}]
+    if system_prompt:
+        messages.insert(0, {"role": "system", "content": system_prompt})
 
     try:
         response = client.chat.completions.create(
@@ -205,23 +200,35 @@ def stream_research(
     question: str,
     serper_key: str,
     max_iterations: int = 5,
-    max_websites: int = 50
+    max_websites: int = 50,
+    system_prompt: str = "",
+    sub_agent_model: Optional[str] = None,
+    parallel_workers: int = 8
 ):
     """
     Stream deep research results with progress updates
 
+    Args:
+        sub_agent_model: Smaller/faster model for analyzing individual web pages. If None, uses main model.
+        parallel_workers: Number of parallel workers for extract+analyze operations
+
     Yields:
-        dict: Updates with type 'progress', 'source', 'thinking', 'report', 'done', or 'error'
+        dict: Updates with type 'progress', 'source', 'query_stats', 'report', 'result', 'result_preview', 'done', or 'error'
     """
+    import concurrent.futures
+    import re
+    from collections import defaultdict
+
     findings = []
     websites_visited = 0
     iteration = 0
 
+    # Use sub-agent model for analysis if provided, otherwise use main model
+    analysis_model = sub_agent_model if sub_agent_model else model
+
     yield {
         "type": "status",
-        "message": f"Starting research on: {question}",
-        "iteration": 0,
-        "total_iterations": max_iterations
+        "message": f"Starting research: {question}"
     }
 
     while iteration < max_iterations and websites_visited < max_websites:
@@ -230,9 +237,7 @@ def stream_research(
         # Generate queries
         yield {
             "type": "status",
-            "message": f"Iteration {iteration}/{max_iterations}: Generating search queries...",
-            "iteration": iteration,
-            "total_iterations": max_iterations
+            "message": "Generating search queries..."
         }
 
         existing_knowledge = "\n".join([f['analysis'] for f in findings[-3:]])
@@ -244,90 +249,206 @@ def stream_research(
             "iteration": iteration
         }
 
-        # Search and analyze
-        for query_idx, query in enumerate(queries):
-            if websites_visited >= max_websites:
-                break
-
-            yield {
-                "type": "progress",
-                "message": f"Searching: {query}",
-                "query_index": query_idx + 1,
-                "total_queries": len(queries),
-                "iteration": iteration
+        # Collect all search results for all queries in parallel
+        query_results = {}  # query_index -> list of results
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+            future_to_query_idx = {
+                executor.submit(search_web, query, serper_key, num_results=5): idx
+                for idx, query in enumerate(queries)
             }
 
-            search_results = search_web(query, serper_key, num_results=5)
+            for future in concurrent.futures.as_completed(future_to_query_idx):
+                query_idx = future_to_query_idx[future]
+                try:
+                    results = future.result()
+                    query_results[query_idx] = results
+                except Exception as e:
+                    print(f"Search failed for query {query_idx}: {e}")
+                    query_results[query_idx] = []
 
-            for result_idx, result in enumerate(search_results):
+        # Interleave results from all queries
+        interleaved_urls = []
+        max_results = max((len(results) for results in query_results.values()), default=0)
+
+        for result_idx in range(max_results):
+            for query_idx in range(len(queries)):
+                if query_idx in query_results and result_idx < len(query_results[query_idx]):
+                    result = query_results[query_idx][result_idx]
+                    interleaved_urls.append({
+                        'query_index': query_idx,
+                        'query_text': queries[query_idx],
+                        'url': result['url'],
+                        'title': result['title']
+                    })
+
+        # Track stats per query
+        query_stats = defaultdict(lambda: {'relevant': 0, 'irrelevant': 0, 'error': 0})
+
+        # Process URLs in parallel with interleaved order
+        def process_url(url_data):
+            """Extract content and analyze for a single URL"""
+            query_idx = url_data['query_index']
+            query_text = url_data['query_text']
+            url = url_data['url']
+            title = url_data['title']
+
+            try:
+                # Extract content
+                content = extract_content(url)
+
+                if not content or len(content) < 100:
+                    return {
+                        'query_index': query_idx,
+                        'query_text': query_text,
+                        'title': title,
+                        'url': url,
+                        'analysis': "Could not extract content from this page.",
+                        'is_relevant': False,
+                        'is_error': True,
+                        'error_message': "Content extraction failed"
+                    }
+
+                # Analyze content
+                analysis = analyze_content(client, analysis_model, question, content, url)
+
+                is_relevant = "no relevant information" not in analysis.lower()
+
+                return {
+                    'query_index': query_idx,
+                    'query_text': query_text,
+                    'title': title,
+                    'url': url,
+                    'analysis': analysis,
+                    'is_relevant': is_relevant,
+                    'is_error': False,
+                    'error_message': ""
+                }
+            except Exception as e:
+                return {
+                    'query_index': query_idx,
+                    'query_text': query_text,
+                    'title': title,
+                    'url': url,
+                    'analysis': f"Error: {str(e)}",
+                    'is_relevant': False,
+                    'is_error': True,
+                    'error_message': str(e)
+                }
+
+        # Process all URLs in parallel with progress updates
+        with concurrent.futures.ThreadPoolExecutor(max_workers=parallel_workers) as executor:
+            futures = {executor.submit(process_url, url_data): url_data for url_data in interleaved_urls[:max_websites - websites_visited]}
+
+            for future in concurrent.futures.as_completed(futures):
                 if websites_visited >= max_websites:
                     break
 
-                url = result['url']
+                try:
+                    result = future.result()
+                    websites_visited += 1
 
-                yield {
-                    "type": "progress",
-                    "message": f"Analyzing: {result['title'][:60]}...",
-                    "websites_visited": websites_visited + 1,
-                    "max_websites": max_websites
-                }
+                    # Update stats
+                    if result['is_error']:
+                        query_stats[result['query_index']]['error'] += 1
+                    elif result['is_relevant']:
+                        query_stats[result['query_index']]['relevant'] += 1
+                        # Add to findings
+                        findings.append({
+                            'source': result['url'],
+                            'title': result['title'],
+                            'analysis': result['analysis']
+                        })
+                    else:
+                        query_stats[result['query_index']]['irrelevant'] += 1
 
-                content = extract_content(url)
-                websites_visited += 1
-
-                if not content or len(content) < 100:
-                    continue
-
-                analysis = analyze_content(client, model, question, content, url)
-
-                if "no relevant information" not in analysis.lower():
-                    findings.append({
-                        'source': url,
-                        'title': result['title'],
-                        'analysis': analysis
-                    })
-
+                    # Send source event
                     yield {
                         "type": "source",
+                        "query_index": result['query_index'],
+                        "query_text": result['query_text'],
                         "title": result['title'],
-                        "url": url,
-                        "analysis": analysis,
-                        "finding_count": len(findings)
+                        "url": result['url'],
+                        "analysis": result['analysis'],
+                        "finding_count": len(findings),
+                        "is_relevant": result['is_relevant'],
+                        "is_error": result['is_error'],
+                        "error_message": result['error_message']
                     }
 
+                    # Send updated stats for this query
+                    stats = query_stats[result['query_index']]
+                    yield {
+                        "type": "query_stats",
+                        "query_index": result['query_index'],
+                        "relevant_count": stats['relevant'],
+                        "irrelevant_count": stats['irrelevant'],
+                        "error_count": stats['error']
+                    }
+
+                except Exception as e:
+                    print(f"Error processing URL: {e}")
+
         # Assess completeness
-        yield {
-            "type": "status",
-            "message": "Assessing research completeness...",
-            "iteration": iteration,
-            "findings_count": len(findings)
-        }
-
-        assessment = assess_completeness(client, model, question, findings)
-
-        yield {
-            "type": "assessment",
-            "sufficient": assessment.get('sufficient', False),
-            "missing_aspects": assessment.get('missing_aspects', []),
-            "findings_count": len(findings)
-        }
-
-        if assessment.get('sufficient', False):
+        if len(findings) >= 3:  # Only assess if we have some findings
             yield {
                 "type": "status",
-                "message": "Research complete! Generating final report...",
+                "message": "Evaluating information gathered..."
             }
-            break
+
+            assessment = assess_completeness(client, model, question, findings)
+
+            yield {
+                "type": "assessment",
+                "sufficient": assessment.get('sufficient', False),
+                "missing_aspects": assessment.get('missing_aspects', []),
+                "findings_count": len(findings)
+            }
+
+            if assessment.get('sufficient', False):
+                yield {
+                    "type": "status",
+                    "message": "Research complete! Generating final report..."
+                }
+                break
 
     # Generate final report
     if findings:
-        report = generate_final_report(client, model, question, findings)
+        report = generate_final_report(client, model, question, findings, system_prompt)
 
+        print("\n" + "="*80)
+        print("RAW REPORT TEXT:")
+        print("="*80)
+        print(report)
+        print("="*80 + "\n")
+
+        # Parse result tags from report
+        result_match = re.search(r'<result>(.*?)</result>', report, re.DOTALL)
+
+        result_content = None
+        if result_match:
+            result_content = result_match.group(1).strip()
+            print("\n" + "="*80)
+            print("EXTRACTED RESULT CONTENT:")
+            print("="*80)
+            print(result_content)
+            print("="*80 + "\n")
+        else:
+            # If no result tags, use the full report
+            result_content = report
+            print(f"Warning: No <result> tags found in report, using full content")
+
+        # Send result preview to research notebook
         yield {
-            "type": "report",
-            "content": report,
-            "sources_count": len(findings),
-            "websites_visited": websites_visited
+            "type": "result_preview",
+            "content": result_content,
+            "figures": {}  # Research doesn't generate figures
+        }
+
+        # Send result to command center
+        yield {
+            "type": "result",
+            "content": result_content,
+            "figures": {}
         }
     else:
         yield {

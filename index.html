@@ -139,6 +139,30 @@
                             </div>
                         </div>
 
+                        <div class="settings-section">
+                            <label class="settings-label">
+                                <span class="label-text">RESEARCH SUB-AGENT MODEL (OPTIONAL)</span>
+                                <span class="label-description">Smaller/faster model for analyzing individual web pages during research</span>
+                            </label>
+                            <input type="text" id="setting-research-sub-agent-model" class="settings-input" placeholder="Use research model or default">
+                        </div>
+
+                        <div class="settings-section">
+                            <label class="settings-label">
+                                <span class="label-text">RESEARCH PARALLEL WORKERS (OPTIONAL)</span>
+                                <span class="label-description">Number of web pages to analyze in parallel (default: 8)</span>
+                            </label>
+                            <input type="number" id="setting-research-parallel-workers" class="settings-input" placeholder="8" min="1" max="20">
+                        </div>
+
+                        <div class="settings-section">
+                            <label class="settings-label">
+                                <span class="label-text">RESEARCH MAX WEBSITES (OPTIONAL)</span>
+                                <span class="label-description">Maximum number of websites to analyze per research session (default: 50)</span>
+                            </label>
+                            <input type="number" id="setting-research-max-websites" class="settings-input" placeholder="50" min="10" max="200">
+                        </div>
+
                         <div class="settings-actions">
                             <button class="settings-save-btn" id="saveSettingsBtn">SAVE</button>
                             <button class="settings-cancel-btn" id="cancelSettingsBtn">CANCEL</button>

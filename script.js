@@ -296,6 +296,7 @@ async function sendMessage(tabId) {
 
     // Remove welcome message if it exists (only on first user message)
     const welcomeMsg = chatContainer.querySelector('.welcome-message');
+    const isFirstMessage = welcomeMsg !== null;
     if (welcomeMsg) {
         welcomeMsg.remove();
     }
@@ -308,6 +309,11 @@ async function sendMessage(tabId) {
         <div class="message-content">${escapeHtml(message)}</div>
     `;
     chatContainer.appendChild(userMsg);
+
+    // Generate a title for the notebook if this is the first message and not command center
+    if (isFirstMessage && tabId !== 0) {
+        generateNotebookTitle(tabId, message);
+    }
 
     // Clear input and disable it during processing
     input.value = '';
@@ -329,6 +335,43 @@ async function sendMessage(tabId) {
     input.disabled = false;
     input.focus();
     setTabGenerating(tabId, false);
+}
+
+async function generateNotebookTitle(tabId, query) {
+    const currentSettings = getSettings();
+    const backendEndpoint = 'http://localhost:8000/api';
+    const llmEndpoint = currentSettings.endpoint || 'https://api.openai.com/v1';
+    const modelToUse = currentSettings.model || 'gpt-4';
+
+    try {
+        const response = await fetch(`${backendEndpoint}/generate-title`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                query: query,
+                endpoint: llmEndpoint,
+                token: currentSettings.token || null,
+                model: modelToUse
+            })
+        });
+
+        if (response.ok) {
+            const result = await response.json();
+            const title = result.title;
+
+            // Update the tab title
+            const tab = document.querySelector(`[data-tab-id="${tabId}"]`);
+            if (tab) {
+                const titleEl = tab.querySelector('.tab-title');
+                if (titleEl) {
+                    titleEl.textContent = title.toUpperCase();
+                }
+            }
+        }
+    } catch (error) {
+        console.error('Failed to generate title:', error);
+        // Don't show error to user, just keep the default title
+    }
 }
 
 function getNotebookTypeFromContainer(chatContainer) {
@@ -399,6 +442,9 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                 model: modelToUse,
                 e2b_key: currentSettings.e2bKey || null,
                 serper_key: currentSettings.serperKey || null,
+                research_sub_agent_model: currentSettings.researchSubAgentModel || null,
+                research_parallel_workers: currentSettings.researchParallelWorkers || null,
+                research_max_websites: currentSettings.researchMaxWebsites || null,
                 notebook_id: tabId.toString()  // Send unique tab ID for sandbox sessions
             })
         });
@@ -454,7 +500,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         updateActionWidgetWithResult(tabId, data.content, data.figures);
 
                     } else if (data.type === 'result_preview') {
-                        // Show result in CODE notebook as highlighted message
+                        // Show result preview
                         // Replace <figure_x> tags with placeholders BEFORE markdown processing
                         let previewContent = data.content;
                         const figurePlaceholders = {};
@@ -491,11 +537,12 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                             html = html.replace(new RegExp(placeholderId, 'g'), imageHtml);
                         }
 
+                        // Create result block
                         const resultDiv = document.createElement('div');
-                        resultDiv.className = 'result-preview';
+                        resultDiv.className = 'research-report';
                         resultDiv.innerHTML = `
-                            <div class="result-preview-label">RESULT SUMMARY</div>
-                            <div class="result-preview-content">${html}</div>
+                            <div class="report-header">Report</div>
+                            <div class="report-content">${html}</div>
                         `;
                         chatContainer.appendChild(resultDiv);
                         chatContainer.scrollTop = chatContainer.scrollHeight;
@@ -516,9 +563,17 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         chatContainer.scrollTop = chatContainer.scrollHeight;
 
                     } else if (data.type === 'source') {
-                        // Research source found
-                        createSourceMessage(chatContainer, data.title, data.url, data.analysis, data.finding_count);
+                        // Research source found - now includes query grouping
+                        createSourceMessage(chatContainer, data);
                         chatContainer.scrollTop = chatContainer.scrollHeight;
+
+                    } else if (data.type === 'query_stats') {
+                        // Update query statistics
+                        updateQueryStats(data.query_index, {
+                            relevant: data.relevant_count,
+                            irrelevant: data.irrelevant_count,
+                            error: data.error_count
+                        });
 
                     } else if (data.type === 'assessment') {
                         // Research completeness assessment
@@ -688,22 +743,27 @@ function updateLastCodeCell(chatContainer, output, isError, images) {
 
 function showActionWidget(chatContainer, action, message, targetTabId) {
     const widget = document.createElement('div');
-    widget.className = 'action-widget';
-    widget.style.cursor = 'pointer';
+    widget.className = 'action-widget running';  // Add 'running' class for animation
     widget.dataset.targetTabId = targetTabId;
     widget.innerHTML = `
-        <div class="action-widget-header">
+        <div class="action-widget-header" style="cursor: pointer;">
             <span class="action-widget-icon">→</span>
-            <span class="action-widget-text">Opening ${action.toUpperCase()} notebook...</span>
+            <span class="action-widget-text">Opening ${action.toUpperCase()} notebook</span>
             <span class="action-widget-type">${action}</span>
         </div>
-        <div class="action-widget-message">"${escapeHtml(message)}"</div>
+        <div class="action-widget-message" style="cursor: pointer;">${escapeHtml(message)}</div>
     `;
 
-    // Make widget clickable to jump to the notebook
-    widget.addEventListener('click', () => {
+    // Make header and message clickable to jump to the notebook
+    const header = widget.querySelector('.action-widget-header');
+    const messageEl = widget.querySelector('.action-widget-message');
+
+    const clickHandler = () => {
         switchToTab(parseInt(targetTabId));
-    });
+    };
+
+    header.addEventListener('click', clickHandler);
+    messageEl.addEventListener('click', clickHandler);
 
     chatContainer.appendChild(widget);
     chatContainer.scrollTop = chatContainer.scrollHeight;
@@ -716,10 +776,13 @@ function updateActionWidgetWithResult(tabId, resultContent, figures) {
     const widget = actionWidgets[tabId];
     if (!widget) return;
 
-    // Update status text
+    // Remove running animation and update status text
+    widget.classList.remove('running');
+
     const statusText = widget.querySelector('.action-widget-text');
     if (statusText) {
-        statusText.textContent = statusText.textContent.replace('Opening', 'Completed');
+        // Remove trailing dots and change text
+        statusText.textContent = statusText.textContent.replace('Opening', 'Completed').replace(/\.+$/, '');
     }
 
     // Replace <figure_x> tags with placeholders BEFORE markdown processing
@@ -805,8 +868,11 @@ function escapeHtml(text) {
 }
 
 function parseMarkdown(text) {
-    // Simple markdown parser for code blocks and inline code
+    // Comprehensive markdown parser
     let html = escapeHtml(text);
+
+    // Remove any literal <br> tags that came through (convert to spaces in tables, newlines elsewhere)
+    // We'll handle this more carefully after table processing
 
     // Code blocks (```language\ncode\n```)
     html = html.replace(/```(\w+)?\n([\s\S]*?)```/g, (match, lang, code) => {
@@ -816,22 +882,157 @@ function parseMarkdown(text) {
     // Inline code (`code`)
     html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
 
+    // Links [text](url) - process before bold/italic to avoid conflicts
+    html = html.replace(/\[([^\]]+)\]\(([^\)]+)\)/g, (match, text, url) => {
+        return `<a href="${url}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+    });
+
     // Bold (**text**)
     html = html.replace(/\*\*([^\*]+)\*\*/g, '<strong>$1</strong>');
 
     // Italic (*text*)
     html = html.replace(/\*([^\*]+)\*/g, '<em>$1</em>');
 
-    // Paragraphs (double newline creates new paragraph)
-    html = html.split('\n\n').map(para => {
-        para = para.trim();
-        if (para.startsWith('<pre>') || para.startsWith('__FIGURE_')) {
-            return para; // Don't wrap code blocks or figure placeholders
-        }
-        return para ? `<p>${para.replace(/\n/g, '<br>')}</p>` : '';
-    }).join('\n');
+    // Tables (before paragraph processing)
+    // First, clean up <br> tags in table cells
+    // Changed + to * to make data rows optional (allows tables with just headers)
+    html = html.replace(/(\|.+\|[\r\n]+)(\|[\s:|-]+\|[\r\n]+)((?:\|.+\|[\r\n]*)*)/g, (match, header, separator, rows) => {
+        // Clean escaped <br> tags in header and rows
+        const cleanedHeader = header.replace(/&lt;br&gt;/gi, ' ');
+        const cleanedRows = rows.replace(/&lt;br&gt;/gi, ' ');
 
-    return html;
+        // Split header and keep empty cells (don't filter them out)
+        const headerParts = cleanedHeader.trim().split('|');
+        // Remove first and last empty elements (from leading/trailing |)
+        if (headerParts[0].trim() === '') headerParts.shift();
+        if (headerParts[headerParts.length - 1].trim() === '') headerParts.pop();
+        const headerCells = headerParts.map(cell =>
+            `<th>${cell.trim()}</th>`
+        ).join('');
+
+        // Only process rows if they exist
+        let rowsHtml = '';
+        if (cleanedRows.trim()) {
+            rowsHtml = cleanedRows.trim().split('\n').map(row => {
+                const rowParts = row.trim().split('|');
+                // Remove first and last empty elements (from leading/trailing |)
+                if (rowParts[0].trim() === '') rowParts.shift();
+                if (rowParts[rowParts.length - 1].trim() === '') rowParts.pop();
+                const cells = rowParts.map(cell =>
+                    `<td>${cell.trim()}</td>`
+                ).join('');
+                return cells ? `<tr>${cells}</tr>` : '';
+            }).filter(row => row).join('');
+        }
+
+        // Add newline after table to preserve line breaks with following content
+        return `<table class="markdown-table"><thead><tr>${headerCells}</tr></thead><tbody>${rowsHtml}</tbody></table>\n`;
+    });
+
+    // Now clean up any remaining <br> tags (convert to newlines for paragraph processing)
+    html = html.replace(/&lt;br&gt;/gi, '\n');
+
+    // Split into lines for processing
+    const lines = html.split('\n');
+    const processedLines = [];
+    let i = 0;
+
+    while (i < lines.length) {
+        const line = lines[i].trim();
+
+        // Skip empty lines
+        if (!line) {
+            i++;
+            continue;
+        }
+
+        // Skip horizontal rules / separator lines (lines with only dashes, possibly with spaces)
+        if (line.match(/^[\s-]+$/)) {
+            i++;
+            continue;
+        }
+
+        // Don't process special elements
+        if (line.startsWith('<pre>') || line.startsWith('<table') || line.startsWith('__FIGURE_')) {
+            processedLines.push(line);
+            i++;
+            continue;
+        }
+
+        // Check for headings (must start with ###, ##, or # followed by space or content)
+        const h3Match = line.match(/^###\s*(.*)$/);
+        if (h3Match) {
+            processedLines.push(`<h3>${h3Match[1]}</h3>`);
+            i++;
+            continue;
+        }
+
+        const h2Match = line.match(/^##\s*(.*)$/);
+        if (h2Match) {
+            processedLines.push(`<h2>${h2Match[1]}</h2>`);
+            i++;
+            continue;
+        }
+
+        const h1Match = line.match(/^#\s*(.*)$/);
+        if (h1Match) {
+            processedLines.push(`<h1>${h1Match[1]}</h1>`);
+            i++;
+            continue;
+        }
+
+        // Check for unordered list
+        if (line.match(/^[-*+]\s/)) {
+            const listItems = [];
+            while (i < lines.length && lines[i].trim().match(/^[-*+]\s/)) {
+                const match = lines[i].trim().match(/^[-*+]\s(.+)$/);
+                if (match) listItems.push(`<li>${match[1]}</li>`);
+                i++;
+            }
+            processedLines.push(`<ul>${listItems.join('')}</ul>`);
+            continue;
+        }
+
+        // Check for ordered list
+        if (line.match(/^\d+\.\s/)) {
+            const listItems = [];
+            while (i < lines.length && lines[i].trim().match(/^\d+\.\s/)) {
+                const match = lines[i].trim().match(/^\d+\.\s(.+)$/);
+                if (match) listItems.push(`<li>${match[1]}</li>`);
+                i++;
+            }
+            processedLines.push(`<ol>${listItems.join('')}</ol>`);
+            continue;
+        }
+
+        // Collect paragraph lines (until we hit a blank line or special element)
+        const paragraphLines = [];
+        while (i < lines.length) {
+            const currentLine = lines[i].trim();
+
+            // Stop at blank line
+            if (!currentLine) break;
+
+            // Stop at special elements
+            if (currentLine.startsWith('<pre>') ||
+                currentLine.startsWith('<table') ||
+                currentLine.startsWith('__FIGURE_') ||
+                currentLine.match(/^#{1,3}\s*/) ||
+                currentLine.match(/^[-*+]\s/) ||
+                currentLine.match(/^\d+\.\s/)) {
+                break;
+            }
+
+            paragraphLines.push(currentLine);
+            i++;
+        }
+
+        if (paragraphLines.length > 0) {
+            processedLines.push(`<p>${paragraphLines.join(' ')}</p>`);
+        }
+    }
+
+    return processedLines.join('\n');
 }
 
 // Settings management
@@ -860,6 +1061,9 @@ function openSettings() {
     document.getElementById('setting-model-code').value = settings.models?.code || '';
     document.getElementById('setting-model-research').value = settings.models?.research || '';
     document.getElementById('setting-model-chat').value = settings.models?.chat || '';
+    document.getElementById('setting-research-sub-agent-model').value = settings.researchSubAgentModel || '';
+    document.getElementById('setting-research-parallel-workers').value = settings.researchParallelWorkers || '';
+    document.getElementById('setting-research-max-websites').value = settings.researchMaxWebsites || '';
 
     // Clear any status message
     const status = document.getElementById('settingsStatus');
@@ -883,6 +1087,9 @@ function saveSettings() {
     const modelCode = document.getElementById('setting-model-code').value.trim();
     const modelResearch = document.getElementById('setting-model-research').value.trim();
     const modelChat = document.getElementById('setting-model-chat').value.trim();
+    const researchSubAgentModel = document.getElementById('setting-research-sub-agent-model').value.trim();
+    const researchParallelWorkers = document.getElementById('setting-research-parallel-workers').value.trim();
+    const researchMaxWebsites = document.getElementById('setting-research-max-websites').value.trim();
 
     // Validate endpoint
     if (!endpoint) {
@@ -902,6 +1109,9 @@ function saveSettings() {
     settings.model = model;
     settings.e2bKey = e2bKey;
     settings.serperKey = serperKey;
+    settings.researchSubAgentModel = researchSubAgentModel;
+    settings.researchParallelWorkers = researchParallelWorkers ? parseInt(researchParallelWorkers) : null;
+    settings.researchMaxWebsites = researchMaxWebsites ? parseInt(researchMaxWebsites) : null;
     settings.models = {
         agent: modelAgent,
         code: modelCode,

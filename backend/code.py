@@ -181,6 +181,11 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
                         yield format_code_cell(code, output, has_error, images)
 
                     except Exception as e:
+                        error_str = str(e)
+                        # Check if this is a sandbox timeout error - if so, re-raise to trigger cleanup
+                        if "502" in error_str or "sandbox was not found" in error_str.lower() or "timeout" in error_str.lower():
+                            raise  # Re-raise to be caught by main.py handler
+
                         yield format_code_cell(code, f"Execution error: {str(e)}", True)
                         output = f"Execution failed: {str(e)}"
                         has_error = True
