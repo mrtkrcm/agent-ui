@@ -37,6 +37,7 @@ const notebookTitles = {
 // Initialize
 document.addEventListener('DOMContentLoaded', () => {
     loadSettings();
+    applyTheme(settings.themeColor || 'forest');
     initializeEventListeners();
 });
 
@@ -129,6 +130,25 @@ function initializeEventListeners() {
             switchToTab(0); // Go back to command center
         });
     }
+
+    // Theme color picker
+    const themePicker = document.getElementById('theme-color-picker');
+    if (themePicker) {
+        themePicker.addEventListener('click', (e) => {
+            const themeOption = e.target.closest('.theme-option');
+            if (themeOption) {
+                // Remove selected from all
+                themePicker.querySelectorAll('.theme-option').forEach(opt => {
+                    opt.classList.remove('selected');
+                });
+                // Add selected to clicked
+                themeOption.classList.add('selected');
+                // Update hidden input
+                const themeValue = themeOption.dataset.theme;
+                document.getElementById('setting-theme-color').value = themeValue;
+            }
+        });
+    }
 }
 
 function createNotebookTab(type, initialMessage = null, autoSwitch = true) {
@@ -180,6 +200,11 @@ function createNotebookTab(type, initialMessage = null, autoSwitch = true) {
             input.addEventListener('keypress', (e) => {
                 if (e.key === 'Enter') sendMessage(tabId);
             });
+        }
+
+        // If this is a code notebook, start the sandbox proactively
+        if (type === 'code') {
+            startSandbox(tabId);
         }
 
         // If there's an initial message, automatically send it
@@ -272,6 +297,12 @@ function closeTab(tabId) {
     const content = document.querySelector(`[data-content-id="${tabId}"]`);
 
     if (tab && content) {
+        // Check if this is a code notebook and stop its sandbox
+        const chatContainer = content.querySelector('.chat-container');
+        if (chatContainer && chatContainer.dataset.notebookType === 'code') {
+            stopSandbox(tabId);
+        }
+
         tab.remove();
         content.remove();
 
@@ -577,7 +608,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
 
                     } else if (data.type === 'assessment') {
                         // Research completeness assessment
-                        createAssessmentMessage(chatContainer, data.sufficient, data.missing_aspects, data.findings_count);
+                        createAssessmentMessage(chatContainer, data.sufficient, data.missing_aspects, data.findings_count, data.reasoning);
                         chatContainer.scrollTop = chatContainer.scrollHeight;
 
                     } else if (data.type === 'report') {
@@ -621,6 +652,15 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                                 });
                             }
                         }
+
+                    } else if (data.type === 'info') {
+                        // Info message (e.g., sandbox restart)
+                        const infoDiv = document.createElement('div');
+                        infoDiv.className = 'system-message';
+                        infoDiv.innerHTML = `<em>${escapeHtml(data.content)}</em>`;
+                        infoDiv.style.color = 'var(--theme-accent)';
+                        chatContainer.appendChild(infoDiv);
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
 
                     } else if (data.type === 'error') {
                         const errorDiv = document.createElement('div');
@@ -746,24 +786,24 @@ function showActionWidget(chatContainer, action, message, targetTabId) {
     widget.className = 'action-widget running';  // Add 'running' class for animation
     widget.dataset.targetTabId = targetTabId;
     widget.innerHTML = `
-        <div class="action-widget-header" style="cursor: pointer;">
-            <span class="action-widget-icon">→</span>
-            <span class="action-widget-text">Opening ${action.toUpperCase()} notebook</span>
-            <span class="action-widget-type">${action}</span>
+        <div class="action-widget-clickable" style="cursor: pointer;">
+            <div class="action-widget-header">
+                <span class="action-widget-icon">→</span>
+                <span class="action-widget-text">Opening ${action.toUpperCase()} notebook</span>
+                <span class="action-widget-type">${action}</span>
+            </div>
+            <div class="action-widget-message">${escapeHtml(message)}</div>
         </div>
-        <div class="action-widget-message" style="cursor: pointer;">${escapeHtml(message)}</div>
     `;
 
     // Make header and message clickable to jump to the notebook
-    const header = widget.querySelector('.action-widget-header');
-    const messageEl = widget.querySelector('.action-widget-message');
+    const clickableArea = widget.querySelector('.action-widget-clickable');
 
     const clickHandler = () => {
         switchToTab(parseInt(targetTabId));
     };
 
-    header.addEventListener('click', clickHandler);
-    messageEl.addEventListener('click', clickHandler);
+    clickableArea.addEventListener('click', clickHandler);
 
     chatContainer.appendChild(widget);
     chatContainer.scrollTop = chatContainer.scrollHeight;
@@ -904,8 +944,8 @@ function parseMarkdown(text) {
         // Split header and keep empty cells (don't filter them out)
         const headerParts = cleanedHeader.trim().split('|');
         // Remove first and last empty elements (from leading/trailing |)
-        if (headerParts[0].trim() === '') headerParts.shift();
-        if (headerParts[headerParts.length - 1].trim() === '') headerParts.pop();
+        if (headerParts.length > 0 && headerParts[0].trim() === '') headerParts.shift();
+        if (headerParts.length > 0 && headerParts[headerParts.length - 1].trim() === '') headerParts.pop();
         const headerCells = headerParts.map(cell =>
             `<th>${cell.trim()}</th>`
         ).join('');
@@ -916,8 +956,8 @@ function parseMarkdown(text) {
             rowsHtml = cleanedRows.trim().split('\n').map(row => {
                 const rowParts = row.trim().split('|');
                 // Remove first and last empty elements (from leading/trailing |)
-                if (rowParts[0].trim() === '') rowParts.shift();
-                if (rowParts[rowParts.length - 1].trim() === '') rowParts.pop();
+                if (rowParts.length > 0 && rowParts[0].trim() === '') rowParts.shift();
+                if (rowParts.length > 0 && rowParts[rowParts.length - 1].trim() === '') rowParts.pop();
                 const cells = rowParts.map(cell =>
                     `<td>${cell.trim()}</td>`
                 ).join('');
@@ -1065,6 +1105,21 @@ function openSettings() {
     document.getElementById('setting-research-parallel-workers').value = settings.researchParallelWorkers || '';
     document.getElementById('setting-research-max-websites').value = settings.researchMaxWebsites || '';
 
+    // Set theme color
+    const themeColor = settings.themeColor || 'forest';
+    document.getElementById('setting-theme-color').value = themeColor;
+
+    // Update selected theme in picker
+    const themePicker = document.getElementById('theme-color-picker');
+    if (themePicker) {
+        themePicker.querySelectorAll('.theme-option').forEach(opt => {
+            opt.classList.remove('selected');
+            if (opt.dataset.theme === themeColor) {
+                opt.classList.add('selected');
+            }
+        });
+    }
+
     // Clear any status message
     const status = document.getElementById('settingsStatus');
     status.className = 'settings-status';
@@ -1090,6 +1145,7 @@ function saveSettings() {
     const researchSubAgentModel = document.getElementById('setting-research-sub-agent-model').value.trim();
     const researchParallelWorkers = document.getElementById('setting-research-parallel-workers').value.trim();
     const researchMaxWebsites = document.getElementById('setting-research-max-websites').value.trim();
+    const themeColor = document.getElementById('setting-theme-color').value || 'forest';
 
     // Validate endpoint
     if (!endpoint) {
@@ -1112,6 +1168,7 @@ function saveSettings() {
     settings.researchSubAgentModel = researchSubAgentModel;
     settings.researchParallelWorkers = researchParallelWorkers ? parseInt(researchParallelWorkers) : null;
     settings.researchMaxWebsites = researchMaxWebsites ? parseInt(researchMaxWebsites) : null;
+    settings.themeColor = themeColor;
     settings.models = {
         agent: modelAgent,
         code: modelCode,
@@ -1121,6 +1178,9 @@ function saveSettings() {
 
     // Save to localStorage
     localStorage.setItem('productive_settings', JSON.stringify(settings));
+
+    // Apply theme
+    applyTheme(themeColor);
 
     // Show success message
     showSettingsStatus('Settings saved successfully', 'success');
@@ -1137,9 +1197,139 @@ function showSettingsStatus(message, type) {
     status.className = `settings-status ${type}`;
 }
 
+// Theme colors mapping
+const themeColors = {
+    forest: {
+        border: '#1b5e20',
+        bg: '#e8f5e9',
+        hoverBg: '#c8e6c9',
+        accent: '#1b5e20'
+    },
+    sapphire: {
+        border: '#0d47a1',
+        bg: '#e3f2fd',
+        hoverBg: '#bbdefb',
+        accent: '#0d47a1'
+    },
+    ocean: {
+        border: '#00796b',
+        bg: '#e0f2f1',
+        hoverBg: '#b2dfdb',
+        accent: '#004d40'
+    },
+    midnight: {
+        border: '#283593',
+        bg: '#e8eaf6',
+        hoverBg: '#c5cae9',
+        accent: '#1a237e'
+    },
+    steel: {
+        border: '#455a64',
+        bg: '#eceff1',
+        hoverBg: '#cfd8dc',
+        accent: '#263238'
+    },
+    depths: {
+        border: '#01579b',
+        bg: '#e3f2fd',
+        hoverBg: '#bbdefb',
+        accent: '#01579b'
+    },
+    ember: {
+        border: '#b71c1c',
+        bg: '#fbe9e7',
+        hoverBg: '#ffccbc',
+        accent: '#b71c1c'
+    }
+};
+
+function applyTheme(themeName) {
+    const theme = themeColors[themeName] || themeColors.forest;
+    const root = document.documentElement;
+
+    // Set CSS custom properties for the theme
+    root.style.setProperty('--theme-border', theme.border);
+    root.style.setProperty('--theme-bg', theme.bg);
+    root.style.setProperty('--theme-hover-bg', theme.hoverBg);
+    root.style.setProperty('--theme-accent', theme.accent);
+}
+
 // Export settings for use in API calls
 function getSettings() {
     return settings;
+}
+
+// Sandbox management for code notebooks
+async function startSandbox(tabId) {
+    const currentSettings = getSettings();
+    const backendEndpoint = 'http://localhost:8000/api';
+
+    if (!currentSettings.e2bKey) {
+        console.log('No E2B key configured, skipping sandbox start');
+        return;
+    }
+
+    // Add a status message to the notebook
+    const uniqueId = `code-${tabId}`;
+    const chatContainer = document.getElementById(`messages-${uniqueId}`);
+    if (chatContainer) {
+        const statusMsg = document.createElement('div');
+        statusMsg.className = 'system-message';
+        statusMsg.innerHTML = '<em>⚙️ Starting sandbox...</em>';
+        chatContainer.appendChild(statusMsg);
+    }
+
+    try {
+        const response = await fetch(`${backendEndpoint}/sandbox/start`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                session_id: tabId.toString(),
+                e2b_key: currentSettings.e2bKey
+            })
+        });
+
+        const result = await response.json();
+
+        // Update status message
+        if (chatContainer) {
+            const statusMsg = chatContainer.querySelector('.system-message');
+            if (statusMsg) {
+                if (result.success) {
+                    statusMsg.innerHTML = '<em>✓ Sandbox ready</em>';
+                    statusMsg.style.color = 'var(--theme-accent)';
+                } else {
+                    statusMsg.innerHTML = `<em>⚠ Sandbox error: ${result.error}</em>`;
+                    statusMsg.style.color = '#c62828';
+                }
+            }
+        }
+    } catch (error) {
+        console.error('Failed to start sandbox:', error);
+        if (chatContainer) {
+            const statusMsg = chatContainer.querySelector('.system-message');
+            if (statusMsg) {
+                statusMsg.innerHTML = `<em>⚠ Failed to start sandbox: ${error.message}</em>`;
+                statusMsg.style.color = '#c62828';
+            }
+        }
+    }
+}
+
+async function stopSandbox(tabId) {
+    const backendEndpoint = 'http://localhost:8000/api';
+
+    try {
+        await fetch(`${backendEndpoint}/sandbox/stop`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                session_id: tabId.toString()
+            })
+        });
+    } catch (error) {
+        console.error('Failed to stop sandbox:', error);
+    }
 }
 
 // Image modal for click-to-zoom

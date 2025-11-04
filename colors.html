@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Action Widget Color Options</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 40px auto;
+            padding: 20px;
+            background: #f9f9f9;
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+        }
+        .option {
+            margin-bottom: 40px;
+        }
+        .option-title {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 10px;
+            color: #333;
+        }
+        .widget {
+            border-left: 4px solid;
+            border-radius: 4px;
+            font-size: 12px;
+            display: inline-block;
+            min-width: 400px;
+            overflow: hidden;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            transition: all 0.2s;
+        }
+        .widget:hover .header,
+        .widget:hover .message {
+            background: var(--hover-bg);
+        }
+        .header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 12px;
+            background: var(--bg);
+            transition: background 0.2s;
+            cursor: pointer;
+        }
+        .icon {
+            font-weight: 700;
+            color: var(--accent);
+        }
+        .text {
+            flex: 1;
+            color: #1a1a1a;
+        }
+        .type {
+            font-weight: 500;
+            text-transform: uppercase;
+            color: var(--accent);
+            font-size: 10px;
+            letter-spacing: 0.5px;
+        }
+        .message {
+            font-size: 10px;
+            color: #666;
+            padding: 6px 8px 10px 12px;
+            background: var(--bg);
+            font-style: italic;
+            line-height: 1.4;
+            transition: background 0.2s;
+            cursor: pointer;
+        }
+        .result {
+            padding: 12px;
+            font-size: 12px;
+            line-height: 1.6;
+            color: #1a1a1a;
+            background: white;
+            border-top: 1px solid var(--border);
+        }
+        .colors {
+            display: flex;
+            gap: 10px;
+            margin-top: 10px;
+            font-size: 11px;
+            color: #666;
+        }
+        .color-swatch {
+            display: inline-block;
+            width: 60px;
+            height: 20px;
+            border-radius: 3px;
+            border: 1px solid #ddd;
+            vertical-align: middle;
+            margin-left: 5px;
+        }
+
+        /* Current Green */
+        .green {
+            --border: #1b5e20;
+            --bg: #e8f5e9;
+            --hover-bg: #c8e6c9;
+            --accent: #1b5e20;
+        }
+
+        /* Option 1: Dark Blue */
+        .dark-blue {
+            --border: #0d47a1;
+            --bg: #e3f2fd;
+            --hover-bg: #bbdefb;
+            --accent: #0d47a1;
+        }
+
+        /* Option 2: Teal Blue */
+        .teal-blue {
+            --border: #00796b;
+            --bg: #e0f2f1;
+            --hover-bg: #b2dfdb;
+            --accent: #004d40;
+        }
+
+        /* Option 3: Indigo */
+        .indigo {
+            --border: #283593;
+            --bg: #e8eaf6;
+            --hover-bg: #c5cae9;
+            --accent: #1a237e;
+        }
+
+        /* Option 4: Slate Blue */
+        .slate-blue {
+            --border: #455a64;
+            --bg: #eceff1;
+            --hover-bg: #cfd8dc;
+            --accent: #263238;
+        }
+
+        /* Option 5: Custom Blue Mix */
+        .custom-mix {
+            --border: #01579b;
+            --bg: #e3f2fd;
+            --hover-bg: #bbdefb;
+            --accent: #01579b;
+        }
+
+        /* Option 6: Red */
+        .red {
+            --border: #b71c1c;
+            --bg: #fbe9e7;
+            --hover-bg: #ffccbc;
+            --accent: #b71c1c;
+        }
+    </style>
+</head>
+<body>
+    <h1>Action Widget Color Options</h1>
+    <p style="color: #666; margin-bottom: 30px;">Hover over each widget to see the hover effect</p>
+
+    <div class="option">
+        <div class="option-title">Current: Forest (Green)</div>
+        <div class="widget green" style="border-color: #1b5e20;">
+            <div class="header">
+                <span class="icon">→</span>
+                <span class="text">Completed RESEARCH notebook</span>
+                <span class="type">research</span>
+            </div>
+            <div class="message">What are the best Python libraries for bioinformatics?</div>
+            <div class="result">
+                Found 15 relevant sources about Python bioinformatics libraries including BioPython, scikit-bio, and PyVCF...
+            </div>
+        </div>
+        <div class="colors">
+            <span>Border: <span class="color-swatch" style="background: #1b5e20;"></span></span>
+            <span>Background: <span class="color-swatch" style="background: #e8f5e9;"></span></span>
+            <span>Hover: <span class="color-swatch" style="background: #c8e6c9;"></span></span>
+        </div>
+    </div>
+
+    <div class="option">
+        <div class="option-title">Option 1: Sapphire</div>
+        <div class="widget dark-blue" style="border-color: #0d47a1;">
+            <div class="header">
+                <span class="icon">→</span>
+                <span class="text">Completed RESEARCH notebook</span>
+                <span class="type">research</span>
+            </div>
+            <div class="message">What are the best Python libraries for bioinformatics?</div>
+            <div class="result">
+                Found 15 relevant sources about Python bioinformatics libraries including BioPython, scikit-bio, and PyVCF...
+            </div>
+        </div>
+        <div class="colors">
+            <span>Border: <span class="color-swatch" style="background: #0d47a1;"></span></span>
+            <span>Background: <span class="color-swatch" style="background: #e3f2fd;"></span></span>
+            <span>Hover: <span class="color-swatch" style="background: #bbdefb;"></span></span>
+        </div>
+    </div>
+
+    <div class="option">
+        <div class="option-title">Option 2: Ocean</div>
+        <div class="widget teal-blue" style="border-color: #00796b;">
+            <div class="header">
+                <span class="icon">→</span>
+                <span class="text">Completed RESEARCH notebook</span>
+                <span class="type">research</span>
+            </div>
+            <div class="message">What are the best Python libraries for bioinformatics?</div>
+            <div class="result">
+                Found 15 relevant sources about Python bioinformatics libraries including BioPython, scikit-bio, and PyVCF...
+            </div>
+        </div>
+        <div class="colors">
+            <span>Border: <span class="color-swatch" style="background: #00796b;"></span></span>
+            <span>Background: <span class="color-swatch" style="background: #e0f2f1;"></span></span>
+            <span>Hover: <span class="color-swatch" style="background: #b2dfdb;"></span></span>
+        </div>
+    </div>
+
+    <div class="option">
+        <div class="option-title">Option 3: Midnight</div>
+        <div class="widget indigo" style="border-color: #283593;">
+            <div class="header">
+                <span class="icon">→</span>
+                <span class="text">Completed RESEARCH notebook</span>
+                <span class="type">research</span>
+            </div>
+            <div class="message">What are the best Python libraries for bioinformatics?</div>
+            <div class="result">
+                Found 15 relevant sources about Python bioinformatics libraries including BioPython, scikit-bio, and PyVCF...
+            </div>
+        </div>
+        <div class="colors">
+            <span>Border: <span class="color-swatch" style="background: #283593;"></span></span>
+            <span>Background: <span class="color-swatch" style="background: #e8eaf6;"></span></span>
+            <span>Hover: <span class="color-swatch" style="background: #c5cae9;"></span></span>
+        </div>
+    </div>
+
+    <div class="option">
+        <div class="option-title">Option 4: Steel</div>
+        <div class="widget slate-blue" style="border-color: #455a64;">
+            <div class="header">
+                <span class="icon">→</span>
+                <span class="text">Completed RESEARCH notebook</span>
+                <span class="type">research</span>
+            </div>
+            <div class="message">What are the best Python libraries for bioinformatics?</div>
+            <div class="result">
+                Found 15 relevant sources about Python bioinformatics libraries including BioPython, scikit-bio, and PyVCF...
+            </div>
+        </div>
+        <div class="colors">
+            <span>Border: <span class="color-swatch" style="background: #455a64;"></span></span>
+            <span>Background: <span class="color-swatch" style="background: #eceff1;"></span></span>
+            <span>Hover: <span class="color-swatch" style="background: #cfd8dc;"></span></span>
+        </div>
+    </div>
+
+    <div class="option">
+        <div class="option-title">Option 5: Depths ⭐</div>
+        <div class="widget custom-mix" style="border-color: #01579b;">
+            <div class="header">
+                <span class="icon">→</span>
+                <span class="text">Completed RESEARCH notebook</span>
+                <span class="type">research</span>
+            </div>
+            <div class="message">What are the best Python libraries for bioinformatics?</div>
+            <div class="result">
+                Found 15 relevant sources about Python bioinformatics libraries including BioPython, scikit-bio, and PyVCF...
+            </div>
+        </div>
+        <div class="colors">
+            <span>Border: <span class="color-swatch" style="background: #01579b;"></span></span>
+            <span>Background: <span class="color-swatch" style="background: #e3f2fd;"></span></span>
+            <span>Hover: <span class="color-swatch" style="background: #bbdefb;"></span></span>
+        </div>
+    </div>
+
+    <div class="option">
+        <div class="option-title">Option 6: Ember</div>
+        <div class="widget red" style="border-color: #b71c1c;">
+            <div class="header">
+                <span class="icon">→</span>
+                <span class="text">Completed RESEARCH notebook</span>
+                <span class="type">research</span>
+            </div>
+            <div class="message">What are the best Python libraries for bioinformatics?</div>
+            <div class="result">
+                Found 15 relevant sources about Python bioinformatics libraries including BioPython, scikit-bio, and PyVCF...
+            </div>
+        </div>
+        <div class="colors">
+            <span>Border: <span class="color-swatch" style="background: #b71c1c;"></span></span>
+            <span>Background: <span class="color-swatch" style="background: #fbe9e7;"></span></span>
+            <span>Hover: <span class="color-swatch" style="background: #ffccbc;"></span></span>
+        </div>
+    </div>
+
+</body>
+</html>

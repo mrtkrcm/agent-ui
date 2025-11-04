@@ -190,6 +190,15 @@ class TitleRequest(BaseModel):
     model: Optional[str] = "gpt-4"  # Model name
 
 
+class SandboxRequest(BaseModel):
+    session_id: str
+    e2b_key: str
+
+
+class SandboxStopRequest(BaseModel):
+    session_id: str
+
+
 async def stream_code_notebook(
     messages: List[dict],
     endpoint: str,
@@ -246,7 +255,23 @@ async def stream_code_notebook(
                     pass
                 del SANDBOXES[session_id]
 
-            yield f"data: {json.dumps({'type': 'error', 'content': 'Sandbox timed out and has been deleted. Please run your code again to create a new sandbox.'})}\n\n"
+            # Notify user about timeout and retry
+            yield f"data: {json.dumps({'type': 'info', 'content': 'Sandbox timed out. Creating new sandbox and retrying...'})}\n\n"
+
+            # Create a new sandbox and retry
+            try:
+                os.environ["E2B_API_KEY"] = e2b_key
+                SANDBOXES[session_id] = Sandbox.create(timeout=SANDBOX_TIMEOUT)
+                sbx = SANDBOXES[session_id]
+
+                yield f"data: {json.dumps({'type': 'info', 'content': 'New sandbox created. Retrying execution...'})}\n\n"
+
+                # Retry code execution with new sandbox
+                for update in stream_code_execution(client, model, full_messages, sbx):
+                    yield f"data: {json.dumps(update)}\n\n"
+
+            except Exception as retry_error:
+                yield f"data: {json.dumps({'type': 'error', 'content': f'Failed to retry after timeout: {str(retry_error)}'})}\n\n"
         else:
             yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
 
@@ -536,6 +561,66 @@ async def chat_stream(request: ChatRequest):
             "X-Accel-Buffering": "no",  # Disable nginx buffering
         }
     )
+
+
+@app.post("/api/sandbox/start")
+async def start_sandbox(request: SandboxRequest):
+    """Start a sandbox for a code notebook session"""
+    session_id = request.session_id
+    e2b_key = request.e2b_key
+
+    if not E2B_AVAILABLE:
+        return {"success": False, "error": "E2B not available. Install with: pip install e2b-code-interpreter"}
+
+    if not e2b_key:
+        return {"success": False, "error": "E2B API key required"}
+
+    if not session_id:
+        return {"success": False, "error": "Session ID required"}
+
+    try:
+        # Check if sandbox already exists and is alive
+        if session_id in SANDBOXES:
+            try:
+                # Try to ping the sandbox to see if it's still alive
+                sbx = SANDBOXES[session_id]
+                # Simple test to check if sandbox is responsive
+                sbx.run_code("1+1")
+                return {"success": True, "message": "Sandbox already running"}
+            except:
+                # Sandbox is dead, remove it
+                try:
+                    SANDBOXES[session_id].kill()
+                except:
+                    pass
+                del SANDBOXES[session_id]
+
+        # Create new sandbox
+        os.environ["E2B_API_KEY"] = e2b_key
+        SANDBOXES[session_id] = Sandbox.create(timeout=SANDBOX_TIMEOUT)
+        return {"success": True, "message": "Sandbox started successfully"}
+
+    except Exception as e:
+        return {"success": False, "error": f"Failed to start sandbox: {str(e)}"}
+
+
+@app.post("/api/sandbox/stop")
+async def stop_sandbox(request: SandboxStopRequest):
+    """Stop a sandbox for a code notebook session"""
+    session_id = request.session_id
+
+    if not session_id:
+        return {"success": False, "error": "Session ID required"}
+
+    if session_id in SANDBOXES:
+        try:
+            SANDBOXES[session_id].kill()
+            del SANDBOXES[session_id]
+            return {"success": True, "message": "Sandbox stopped"}
+        except Exception as e:
+            return {"success": False, "error": f"Failed to stop sandbox: {str(e)}"}
+
+    return {"success": True, "message": "No sandbox found for this session"}
 
 
 @app.get("/health")

@@ -8,16 +8,11 @@ let showIrrelevant = false;  // Toggle state
 function getOrCreateResearchContainer(chatContainer) {
     if (!researchContainer || !chatContainer.contains(researchContainer)) {
         researchContainer = document.createElement('div');
-        researchContainer.className = 'research-container';
+        researchContainer.className = 'research-container message assistant';
         researchContainer.innerHTML = `
-            <div class="research-header">
-                <div class="research-title">Research in progress...</div>
-                <button class="toggle-irrelevant-btn" onclick="toggleIrrelevantSources()">
-                    Show irrelevant sources
-                </button>
-            </div>
             <div class="research-body">
                 <div class="research-queries-section"></div>
+                <div class="research-reasoning-section"></div>
             </div>
         `;
         chatContainer.appendChild(researchContainer);
@@ -26,9 +21,7 @@ function getOrCreateResearchContainer(chatContainer) {
 }
 
 function createStatusMessage(chatContainer, message) {
-    const container = getOrCreateResearchContainer(chatContainer);
-    const header = container.querySelector('.research-title');
-    header.textContent = message;
+    // Status messages are no longer needed with the new design
 }
 
 function createQueriesMessage(chatContainer, queries, iteration) {
@@ -47,19 +40,30 @@ function createQueriesMessage(chatContainer, queries, iteration) {
     const container = getOrCreateResearchContainer(chatContainer);
     const queriesSection = container.querySelector('.research-queries-section');
 
-    // Create query sections
-    let html = '<div class="queries-title">Search queries:</div>';
+    // Create query sections with tree structure
+    let html = `
+        <div class="queries-header">
+            <div class="queries-title">Search queries:</div>
+            <label class="toggle-irrelevant-label">
+                <input type="checkbox" id="toggle-irrelevant-checkbox" onchange="toggleIrrelevantSources()" ${showIrrelevant ? 'checked' : ''}>
+                <span>Show irrelevant</span>
+            </label>
+        </div>
+    `;
+    html += '<div class="queries-tree-container">';
     queries.forEach((query, idx) => {
+        const isLast = idx === queries.length - 1;
         html += `
-            <div class="query-group" id="query-group-${idx}">
-                <div class="query-header" style="cursor: pointer;" onclick="document.getElementById('query-sources-${idx}').scrollIntoView({behavior: 'smooth', block: 'nearest'})">
+            <div class="query-tree ${isLast ? 'last' : ''}" id="query-group-${idx}">
+                <div class="query-node">
                     <span class="query-text">${escapeHtml(query)}</span>
                     <span class="query-stats" id="query-stats-${idx}">0 relevant / 0 not relevant / 0 failed</span>
                 </div>
-                <div class="query-sources" id="query-sources-${idx}"></div>
+                <div class="query-sources-tree" id="query-sources-${idx}"></div>
             </div>
         `;
     });
+    html += '</div>';
 
     queriesSection.innerHTML = html;
 }
@@ -95,13 +99,12 @@ function updateQueryStats(queryIdx, stats) {
     // Update stats display
     const statsEl = document.getElementById(`query-stats-${queryIdx}`);
     if (statsEl) {
-        const parts = [];
-        if (stats.relevant > 0) parts.push(`${stats.relevant} relevant`);
-        if (stats.irrelevant > 0) parts.push(`${stats.irrelevant} not relevant`);
-        if (stats.error > 0) parts.push(`${stats.error} failed`);
-
-        statsEl.textContent = parts.length > 0 ? parts.join(' / ') : 'No results yet';
-        statsEl.style.color = stats.relevant > 0 ? '#2e7d32' : '#666';
+        const parts = [
+            `<span class="stat-relevant">${stats.relevant} relevant</span>`,
+            `<span class="stat-irrelevant">${stats.irrelevant} not relevant</span>`,
+            `<span class="stat-error">${stats.error} failed</span>`
+        ];
+        statsEl.innerHTML = parts.join(' / ');
     }
 }
 
@@ -115,23 +118,39 @@ function renderQuerySources(queryIdx) {
     const visibleSources = showIrrelevant ? sources : sources.filter(s => s.is_relevant);
 
     if (visibleSources.length === 0) {
-        sourcesContainer.innerHTML = '<div class="no-sources">No sources to display</div>';
+        sourcesContainer.innerHTML = '';
         return;
     }
 
     let html = '';
     visibleSources.forEach((source, idx) => {
         const sourceId = `source-${queryIdx}-${idx}`;
-        const statusClass = source.is_error ? 'error' : (source.is_relevant ? 'relevant' : 'irrelevant');
+        const isLast = idx === visibleSources.length - 1;
+
+        // Determine status icon and class
+        let statusIcon, statusClass;
+        if (source.is_error) {
+            statusIcon = '✗';
+            statusClass = 'status-error';
+        } else if (source.is_relevant) {
+            statusIcon = '✓';
+            statusClass = 'status-relevant';
+        } else {
+            statusIcon = '○';
+            statusClass = 'status-irrelevant';
+        }
 
         html += `
-            <div class="research-source ${statusClass}">
-                <div class="source-header" onclick="toggleSourceContent('${sourceId}')">
-                    <span class="source-status-icon">${source.is_error ? '✗' : (source.is_relevant ? '✓' : '○')}</span>
-                    <a href="${escapeHtml(source.url)}" target="_blank" class="source-url" onclick="event.stopPropagation()">${escapeHtml(source.title)}</a>
-                    <span class="source-toggle">▼</span>
+            <div class="source-tree-node ${isLast ? 'last' : ''}">
+                <div class="source-tree-line">
+                    <span class="source-status ${statusClass}">${statusIcon}</span>
+                    <span class="source-title">${escapeHtml(source.title)}</span>
+                    <span class="source-controls">
+                        <button class="source-control-btn toggle-btn" onclick="toggleSourceAnalysis('${sourceId}')" title="Toggle summary">+</button>
+                        <a href="${escapeHtml(source.url)}" target="_blank" class="source-control-btn link-btn" title="Open link">→</a>
+                    </span>
                 </div>
-                <div class="source-analysis" id="${sourceId}" style="display: none;">
+                <div class="source-tree-content" id="${sourceId}">
                     ${parseMarkdown(source.analysis)}
                 </div>
             </div>
@@ -141,19 +160,18 @@ function renderQuerySources(queryIdx) {
     sourcesContainer.innerHTML = html;
 }
 
-function toggleSourceContent(sourceId) {
+function toggleSourceAnalysis(sourceId) {
     const content = document.getElementById(sourceId);
     if (!content) return;
 
-    const header = content.previousElementSibling;
-    const toggle = header.querySelector('.source-toggle');
+    const toggleBtn = content.previousElementSibling.querySelector('.toggle-btn');
 
-    if (content.style.display === 'none') {
-        content.style.display = 'block';
-        toggle.textContent = '▲';
+    if (content.classList.contains('expanded')) {
+        content.classList.remove('expanded');
+        toggleBtn.textContent = '+';
     } else {
-        content.style.display = 'none';
-        toggle.textContent = '▼';
+        content.classList.add('expanded');
+        toggleBtn.textContent = '−';
     }
 }
 
@@ -182,15 +200,20 @@ function updateProgress(chatContainer, message, websitesVisited, maxWebsites) {
     }
 }
 
-function createAssessmentMessage(chatContainer, sufficient, missingAspects, findingsCount) {
+function createAssessmentMessage(chatContainer, sufficient, missingAspects, findingsCount, reasoning) {
     const container = getOrCreateResearchContainer(chatContainer);
-    const header = container.querySelector('.research-title');
+    const reasoningSection = container.querySelector('.research-reasoning-section');
 
-    if (sufficient) {
-        header.textContent = `Research complete - ${findingsCount} relevant sources found`;
+    let reasoningText = '';
+    if (reasoning) {
+        reasoningText = reasoning;
+    } else if (sufficient) {
+        reasoningText = `Research complete - ${findingsCount} relevant sources found. Generating final report...`;
     } else {
-        header.textContent = `Continuing research - ${findingsCount} relevant sources found so far`;
+        reasoningText = `Continuing research - ${findingsCount} relevant sources found. Missing: ${missingAspects.join(', ')}`;
     }
+
+    reasoningSection.innerHTML = `<div class="research-reasoning">${escapeHtml(reasoningText)}</div>`;
 }
 
 function createReportMessage(chatContainer, content, sourcesCount, websitesVisited) {

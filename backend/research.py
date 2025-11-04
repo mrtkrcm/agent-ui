@@ -134,9 +134,10 @@ Information gathered so far:
 Evaluate:
 1. Do we have sufficient information to answer the question? (yes/no)
 2. What key aspects are still missing or need more depth?
+3. Provide a brief reasoning (1-2 sentences) about whether to continue or finish.
 
 Return ONLY a JSON object with this structure:
-{{"sufficient": true/false, "missing_aspects": ["aspect 1", "aspect 2"]}}"""
+{{"sufficient": true/false, "missing_aspects": ["aspect 1", "aspect 2"], "reasoning": "brief explanation"}}"""
 
     messages = [{"role": "user", "content": prompt}]
 
@@ -159,7 +160,7 @@ Return ONLY a JSON object with this structure:
     except Exception as e:
         print(f"Assessment error: {e}")
 
-    return {"sufficient": len(findings) >= 5, "missing_aspects": []}
+    return {"sufficient": len(findings) >= 5, "missing_aspects": [], "reasoning": "Default assessment based on findings count."}
 
 
 def generate_final_report(client, model: str, user_question: str, findings: List[Dict], system_prompt: str = "") -> str:
@@ -401,7 +402,8 @@ def stream_research(
                 "type": "assessment",
                 "sufficient": assessment.get('sufficient', False),
                 "missing_aspects": assessment.get('missing_aspects', []),
-                "findings_count": len(findings)
+                "findings_count": len(findings),
+                "reasoning": assessment.get('reasoning', '')
             }
 
             if assessment.get('sufficient', False):
