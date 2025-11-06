@@ -53,12 +53,81 @@
                                 <p>Welcome to Productive — an AI interface with specialized notebooks.</p>
                                 <p>The assistant can automatically open specialized notebooks for different tasks:</p>
                                 <ul>
-                                    <li><strong>AGENT</strong> — Multi-step autonomous tasks</li>
-                                    <li><strong>CODE</strong> — Programming and data analysis</li>
-                                    <li><strong>RESEARCH</strong> — Deep research and information gathering</li>
-                                    <li><strong>CHAT</strong> — General conversation</li>
+                                    <li><strong style="color: var(--theme-accent)">CHAT</strong> — General conversation</li>
+                                    <li><strong style="color: var(--theme-accent)">CODE</strong> — Programming and data analysis</li>
+                                    <li><strong style="color: var(--theme-accent)">RESEARCH</strong> — Deep research and information gathering</li>
+                                    <li><strong style="color: var(--theme-accent)">AGENT</strong> <em>(coming soon)</em> — Multi-step autonomous tasks</li>
+                                    <li><strong style="color: var(--theme-accent)">COMPUTER</strong> <em>(coming soon)</em> — Computer control and automation</li>
+                                    <li><strong style="color: var(--theme-accent)">IMAGE</strong> <em>(coming soon)</em> — Image generation and editing</li>
                                 </ul>
-                                <p>When a notebook is opened, you'll see a green widget you can click to jump to it. A pulsing dot on the tab indicates active generation.</p>
+                                <div class="workflow-diagram">
+                                    <div class="diagram-left">
+                                        <div class="diagram-box command-center-box">
+                                            <div class="box-title">COMMAND CENTER</div>
+                                            <div class="diagram-flow">
+                                                <div class="flow-item user-msg">User Message</div>
+                                                <div class="flow-group">
+                                                    <div class="flow-item task-call">
+                                                        Task
+                                                        <svg class="arrow-out" width="50" height="20" style="position: absolute; left: 100%; top: 50%; transform: translateY(-50%);">
+                                                            <defs>
+                                                                <marker id="arrow-right" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                                                                    <polygon points="0 0, 6 3, 0 6" fill="#999" />
+                                                                </marker>
+                                                            </defs>
+                                                            <line x1="0" y1="10" x2="45" y2="10" stroke="#999" stroke-width="1.5" marker-end="url(#arrow-right)" />
+                                                        </svg>
+                                                    </div>
+                                                    <div class="flow-item report-block">
+                                                        <svg class="arrow-in" width="50" height="20" style="position: absolute; left: 100%; top: 50%; transform: translateY(-50%);">
+                                                            <defs>
+                                                                <marker id="arrow-left" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto-start-reverse">
+                                                                    <polygon points="0 0, 6 3, 0 6" fill="#999" />
+                                                                </marker>
+                                                            </defs>
+                                                            <line x1="45" y1="10" x2="0" y2="10" stroke="#999" stroke-width="1.5" marker-end="url(#arrow-left)" />
+                                                        </svg>
+                                                        Report
+                                                    </div>
+                                                </div>
+                                                <div class="flow-item user-msg">User Message</div>
+                                                <div class="flow-group">
+                                                    <div class="flow-item task-call">
+                                                        Task
+                                                        <svg class="arrow-out" width="50" height="20" style="position: absolute; left: 100%; top: 50%; transform: translateY(-50%);">
+                                                            <line x1="0" y1="10" x2="45" y2="10" stroke="#999" stroke-width="1.5" marker-end="url(#arrow-right)" />
+                                                        </svg>
+                                                    </div>
+                                                    <div class="flow-item report-block">
+                                                        <svg class="arrow-in" width="50" height="20" style="position: absolute; left: 100%; top: 50%; transform: translateY(-50%);">
+                                                            <line x1="45" y1="10" x2="0" y2="10" stroke="#999" stroke-width="1.5" marker-end="url(#arrow-left)" />
+                                                        </svg>
+                                                        Report
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="diagram-right">
+                                        <div class="notebook-vis">
+                                            <div class="notebook-vis-title">Notebook</div>
+                                            <div class="notebook-vis-lines">
+                                                <div class="nb-line"></div>
+                                                <div class="nb-line"></div>
+                                                <div class="nb-line"></div>
+                                            </div>
+                                        </div>
+                                        <div class="notebook-vis">
+                                            <div class="notebook-vis-title">Notebook</div>
+                                            <div class="notebook-vis-lines">
+                                                <div class="nb-line"></div>
+                                                <div class="nb-line"></div>
+                                                <div class="nb-line"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <p>When a notebook is opened, you'll see a widget you can click to jump to it. A pulsing dot on the tab indicates active generation.</p>
                             </div>
                         </div>
                     </div>

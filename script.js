@@ -625,8 +625,20 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         appendToMessage(currentMessageEl, parseMarkdown(fullResponse));
                         chatContainer.scrollTop = chatContainer.scrollHeight;
 
+                    } else if (data.type === 'launch') {
+                        // Tool-based notebook launch from command center
+                        const notebookType = data.notebook_type;
+                        const initialMessage = data.initial_message;
+
+                        handleActionToken(notebookType, initialMessage, (targetTabId) => {
+                            showActionWidget(chatContainer, notebookType, initialMessage, targetTabId);
+                        });
+
+                        // Reset current message element so any subsequent thinking starts fresh
+                        currentMessageEl = null;
+
                     } else if (data.type === 'done') {
-                        // Check for action tokens in regular notebooks
+                        // Check for action tokens in regular notebooks (legacy support)
                         if (fullResponse) {
                             const actionMatch = fullResponse.match(/<action:(agent|code|research|chat)>([\s\S]*?)<\/action>/i);
                             if (actionMatch) {

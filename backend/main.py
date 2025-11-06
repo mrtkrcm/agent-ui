@@ -27,6 +27,14 @@ except ImportError:
     RESEARCH_AVAILABLE = False
     print("Warning: Research dependencies not available. Install with: pip install trafilatura requests")
 
+# For command center with tool-based launching
+try:
+    from command import stream_command_center
+    COMMAND_AVAILABLE = True
+except ImportError:
+    COMMAND_AVAILABLE = False
+    print("Warning: Command center tool handling not available.")
+
 # Session management for sandboxes
 SANDBOXES: Dict[str, any] = {}
 SANDBOX_TIMEOUT = 300
@@ -44,33 +52,29 @@ app.add_middleware(
 SYSTEM_PROMPTS = {
     "command": """You are a helpful AI assistant in the Productive interface command center.
 
-When the user asks you to perform tasks that would benefit from a specialized notebook, you can suggest opening one by including an action tag at the END of your response.
+You have access to tools that can launch specialized notebooks for different types of tasks:
+- launch_agent_notebook: For multi-step tasks that need planning and execution
+- launch_code_notebook: For data analysis, visualizations, running Python code
+- launch_research_notebook: For researching topics using web search
+- launch_chat_notebook: For extended conversational discussions
 
-Action tag format: <action:type>message for the new notebook</action>
+When a user asks you to perform a task that would benefit from a specialized notebook, you can:
+1. Briefly acknowledge the request
+2. Use the appropriate tool to launch a notebook with the task
 
-Available action types:
-- agent: For autonomous agent tasks that need multiple steps
-- code: For coding, data analysis, or running code
-- research: For research tasks requiring web search or deep analysis
-- chat: For continuing general conversation
-
-The message inside the action tag should be a clear prompt/instruction for the specialized notebook.
+You can also answer questions directly without launching a notebook if appropriate.
 
 Examples:
 - User: "Can you help me analyze this CSV file?"
-  Response: "I'll help you with that! <action:code>Analyze the CSV file and show statistics</action>"
+  You: Use launch_code_notebook tool with the task
 
 - User: "Research the latest developments in AI"
-  Response: "I'll set that up for you. <action:research>Research latest AI developments in 2025</action>"
+  You: Use launch_research_notebook tool with the topic
 
-- User: "Create a multi-step workflow to organize my tasks"
-  Response: "Let me help with that! <action:agent>Create a task organization workflow with multiple steps</action>"
+- User: "What was the result of the research in 2 sentences?"
+  You: Summarize the research results without using tools
 
-- User: "What's the weather like?" → No action tag needed
-
-Only include ONE action tag at the very end if appropriate. The action tag will be removed from display and used to open a specialized notebook with the message as the initial prompt. Make sure the message passed along contains all necessary context.
-
-Do not duplicate the answer: either answer the message directly OR use a dedicated notebook.
+Be concise and helpful. Don't duplicate effort - either answer directly OR launch a notebook, not both. Answer questions about results directly without launching new notebooks.
 """,
     "agent": """You are an autonomous agent assistant specialized in breaking down and executing multi-step tasks.
 
@@ -330,6 +334,42 @@ async def stream_research_notebook(
         yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
 
 
+async def stream_command_center_notebook(
+    messages: List[dict],
+    endpoint: str,
+    token: Optional[str],
+    model: str
+):
+    """Handle command center with tool-based notebook launching"""
+
+    if not COMMAND_AVAILABLE:
+        # Fallback to regular chat if command tools not available
+        async for chunk in stream_chat_response(messages, endpoint, token, model, "command"):
+            yield chunk
+        return
+
+    try:
+        # Create OpenAI client
+        client = OpenAI(base_url=endpoint, api_key=token)
+
+        # Add system prompt for command center
+        system_prompt = SYSTEM_PROMPTS["command"]
+        full_messages = [
+            {"role": "system", "content": system_prompt}
+        ] + messages
+
+        # Stream command center execution
+        for update in stream_command_center(client, model, full_messages):
+            # Forward updates to frontend
+            yield f"data: {json.dumps(update)}\n\n"
+
+    except Exception as e:
+        import traceback
+        error_message = f"Command center error: {str(e)}\n{traceback.format_exc()}"
+        print(error_message)
+        yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
+
+
 async def stream_chat_response(
     messages: List[dict],
     endpoint: str,
@@ -545,7 +585,24 @@ async def chat_stream(request: ChatRequest):
             }
         )
 
-    # Regular chat for other notebook types
+    # Route to command center handler for command center (with tool-based launching)
+    if request.notebook_type == "command":
+        return StreamingResponse(
+            stream_command_center_notebook(
+                messages,
+                request.endpoint,
+                request.token,
+                request.model or "gpt-4"
+            ),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            }
+        )
+
+    # Regular chat for other notebook types (agent, chat)
     return StreamingResponse(
         stream_chat_response(
             messages,
