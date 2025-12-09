@@ -1,0 +1,2413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Task Widget Designs</title>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --theme-border: #1b5e20;
+            --theme-bg: #e8f5e9;
+            --theme-hover-bg: #c8e6c9;
+            --theme-accent: #1b5e20;
+            --theme-accent-rgb: 27, 94, 32;
+        }
+
+        body {
+            font-family: 'JetBrains Mono', monospace;
+            background-color: #ffffff;
+            color: #1a1a1a;
+            padding: 40px;
+            line-height: 1.6;
+        }
+
+        h1 {
+            font-size: 14px;
+            font-weight: 500;
+            letter-spacing: 1px;
+            margin-bottom: 40px;
+            color: #666;
+            text-transform: uppercase;
+        }
+
+        .section {
+            margin-bottom: 60px;
+        }
+
+        .section-title {
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 1px;
+            color: #999;
+            text-transform: uppercase;
+            margin-bottom: 20px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #eee;
+        }
+
+        .variants {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            max-width: 700px;
+        }
+
+        .label {
+            font-size: 10px;
+            color: #999;
+            margin-bottom: 6px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        /* ========================================
+           SELECTED LONG QUERY VARIANTS
+           ======================================== */
+
+        /* Option A: Stacked with type badge */
+        .task-stacked {
+            overflow: hidden;
+        }
+
+        .task-stacked-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 6px 12px;
+            background: var(--theme-bg);
+            border: 1px solid var(--theme-accent);
+            border-bottom: none;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .task-stacked-header:hover {
+            background: var(--theme-hover-bg);
+        }
+
+        .task-stacked .type {
+            font-size: 10px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--theme-accent);
+        }
+
+        .task-stacked .bar-right {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .task-stacked .running-indicator {
+            display: flex;
+            gap: 3px;
+        }
+
+        .task-stacked .running-indicator span {
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            background: var(--theme-accent);
+            animation: dot-fade 1.4s ease-in-out infinite;
+        }
+
+        .task-stacked .running-indicator span:nth-child(2) { animation-delay: 0.2s; }
+        .task-stacked .running-indicator span:nth-child(3) { animation-delay: 0.4s; }
+
+        .task-stacked .done-check {
+            color: var(--theme-accent);
+            font-size: 12px;
+        }
+
+        .task-stacked-body {
+            padding: 12px;
+            background: #fafafa;
+            border: 1px solid #e0e0e0;
+            border-top: 1px solid var(--theme-accent);
+        }
+
+        .task-stacked .task-section {
+            padding-bottom: 10px;
+            margin-bottom: 10px;
+            border-bottom: 1px solid #e0e0e0;
+        }
+
+        .task-stacked .task-section:last-child {
+            padding-bottom: 0;
+            margin-bottom: 0;
+            border-bottom: none;
+        }
+
+        .task-stacked .section-label {
+            font-size: 9px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #999;
+            margin-bottom: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .task-stacked .section-label.clickable {
+            cursor: pointer;
+        }
+
+        .task-stacked .section-label.clickable:hover {
+            color: #666;
+        }
+
+        .task-stacked .section-label .chevron {
+            font-size: 8px;
+        }
+
+        .task-stacked .section-content {
+            font-size: 12px;
+            line-height: 1.5;
+            color: #333;
+        }
+
+        .task-stacked .task-section.collapsed .section-content {
+            display: none;
+        }
+
+        .task-stacked .task-section.collapsed {
+            padding-bottom: 0;
+            margin-bottom: 0;
+            border-bottom: none;
+        }
+
+        /* ========================================
+           FINAL CANDIDATE
+           ======================================== */
+        .task-final {
+            overflow: hidden;
+        }
+
+        .task-final-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 6px 12px;
+            background: var(--theme-accent);
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .task-final-bar:hover {
+            background: #2e7d32;
+        }
+
+        .task-final-body {
+            padding: 12px;
+            background: #fafafa;
+            border: 1px solid #e0e0e0;
+            border-top: none;
+        }
+
+        .task-final .type {
+            font-size: 10px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: white;
+        }
+
+        .task-final .bar-right {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .task-final .running-indicator {
+            display: flex;
+            gap: 3px;
+        }
+
+        .task-final .running-indicator span {
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            background: white;
+            animation: dot-fade 1.4s ease-in-out infinite;
+        }
+
+        .task-final .running-indicator span:nth-child(2) { animation-delay: 0.2s; }
+        .task-final .running-indicator span:nth-child(3) { animation-delay: 0.4s; }
+
+        .task-final .done-check {
+            color: white;
+            font-size: 12px;
+        }
+
+        .task-final .task-section {
+            padding-bottom: 10px;
+            margin-bottom: 10px;
+            border-bottom: 1px solid #e0e0e0;
+        }
+
+        .task-final .task-section:last-child {
+            padding-bottom: 0;
+            margin-bottom: 0;
+            border-bottom: none;
+        }
+
+        .task-final .section-label {
+            font-size: 9px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #999;
+            margin-bottom: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .task-final .section-label-text {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .task-final .section-label.clickable {
+            cursor: pointer;
+        }
+
+        .task-final .section-label.clickable:hover {
+            color: #666;
+        }
+
+        .task-final .section-label .chevron {
+            font-size: 8px;
+        }
+
+        .task-final .section-content {
+            font-size: 12px;
+            line-height: 1.5;
+            color: #333;
+        }
+
+        .task-final .task-section.collapsed .section-content {
+            display: none;
+        }
+
+        .task-final .task-section.collapsed {
+            padding-bottom: 0;
+            margin-bottom: 0;
+            border-bottom: none;
+        }
+
+        /* Old Option C (kept for reference) */
+        .task-card {
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+            overflow: hidden;
+            cursor: pointer;
+        }
+
+        .task-card:hover {
+            border-color: #ccc;
+        }
+
+        .task-card-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 6px 12px;
+            background: #f5f5f5;
+        }
+
+        .task-card.running .task-card-bar {
+            background: var(--theme-accent);
+        }
+
+        .task-card .type {
+            font-size: 9px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #666;
+        }
+
+        .task-card.running .type {
+            color: white;
+        }
+
+        .task-card .running-indicator {
+            display: flex;
+            gap: 3px;
+        }
+
+        .task-card .running-indicator span {
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            background: white;
+            animation: dot-fade 1.4s ease-in-out infinite;
+        }
+
+        .task-card .running-indicator span:nth-child(2) { animation-delay: 0.2s; }
+        .task-card .running-indicator span:nth-child(3) { animation-delay: 0.4s; }
+
+        .task-card .done-check {
+            color: var(--theme-accent);
+            font-size: 12px;
+        }
+
+        .task-card-body {
+            padding: 12px;
+            font-size: 12px;
+            line-height: 1.5;
+            color: #333;
+        }
+
+        .task-card-result {
+            padding: 10px 12px;
+            font-size: 11px;
+            color: #555;
+            background: #fafafa;
+            border-top: 1px solid #e0e0e0;
+        }
+
+        /* Option E: Minimal indent */
+        .task-indent {
+            padding-left: 12px;
+            border-left: 2px solid #e0e0e0;
+            cursor: pointer;
+        }
+
+        .task-indent:hover {
+            border-left-color: #ccc;
+        }
+
+        .task-indent.running {
+            border-left-color: var(--theme-accent);
+        }
+
+        .task-indent-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 6px;
+        }
+
+        .task-indent .indicator {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: var(--theme-accent);
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        .task-indent .indicator.done {
+            width: auto;
+            height: auto;
+            background: none;
+            color: var(--theme-accent);
+            font-size: 12px;
+            animation: none;
+        }
+
+        .task-indent .type {
+            font-size: 10px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #999;
+        }
+
+        .task-indent.running .type {
+            color: var(--theme-accent);
+        }
+
+        .task-indent-query {
+            font-size: 12px;
+            line-height: 1.5;
+            color: #333;
+        }
+
+        .task-indent-result {
+            margin-top: 8px;
+            padding-top: 8px;
+            font-size: 11px;
+            color: #555;
+            border-top: 1px dashed #e0e0e0;
+        }
+
+        /* ========================================
+           SHORT WIDGET OPTIONS (for reference)
+           ======================================== */
+
+        /* OPTION 1: Pill/Badge Style */
+        .task-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 12px;
+            background: #f5f5f5;
+            border: 1px solid #ddd;
+            border-radius: 20px;
+            font-size: 11px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .task-pill:hover {
+            background: #eee;
+            border-color: #ccc;
+        }
+
+        .task-pill .type {
+            font-size: 9px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--theme-accent);
+            background: var(--theme-bg);
+            padding: 2px 6px;
+            border-radius: 10px;
+        }
+
+        .task-pill .query {
+            color: #333;
+        }
+
+        .task-pill .status {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #ccc;
+        }
+
+        .task-pill.running .status {
+            background: var(--theme-accent);
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        .task-pill-expanded {
+            margin-top: 8px;
+            padding: 12px;
+            background: #fafafa;
+            border-radius: 8px;
+            font-size: 11px;
+            color: #555;
+            display: none;
+        }
+
+        /* OPTION 2: Outlined/Ghost Style */
+        .task-ghost {
+            border: 1px dashed #ccc;
+            border-radius: 4px;
+            padding: 10px 12px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .task-ghost:hover {
+            border-color: #999;
+            background: #fafafa;
+        }
+
+        .task-ghost-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .task-ghost .type {
+            font-size: 9px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #999;
+        }
+
+        .task-ghost .query {
+            flex: 1;
+            font-size: 12px;
+            color: #333;
+        }
+
+        .task-ghost .status-text {
+            font-size: 10px;
+            color: #999;
+        }
+
+        .task-ghost.running {
+            border-style: solid;
+            border-color: var(--theme-accent);
+            background: rgba(var(--theme-accent-rgb), 0.02);
+        }
+
+        .task-ghost.running .type {
+            color: var(--theme-accent);
+        }
+
+        .task-ghost.running .status-text {
+            color: var(--theme-accent);
+        }
+
+        .task-ghost-result {
+            margin-top: 10px;
+            padding-top: 10px;
+            border-top: 1px dashed #ddd;
+            font-size: 11px;
+            color: #555;
+        }
+
+        /* OPTION 3: Top Accent Card */
+        .task-top-accent {
+            border: 1px solid #e0e0e0;
+            border-top: 3px solid var(--theme-accent);
+            border-radius: 0 0 4px 4px;
+            background: #fafafa;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .task-top-accent:hover {
+            background: #f5f5f5;
+        }
+
+        .task-top-accent-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 12px;
+        }
+
+        .task-top-accent .type {
+            font-size: 9px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--theme-accent);
+        }
+
+        .task-top-accent .query {
+            flex: 1;
+            font-size: 12px;
+            color: #333;
+        }
+
+        .task-top-accent .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #ccc;
+        }
+
+        .task-top-accent.running .status-dot {
+            background: var(--theme-accent);
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        .task-top-accent-result {
+            padding: 10px 12px;
+            border-top: 1px solid #e0e0e0;
+            font-size: 11px;
+            color: #555;
+            background: white;
+        }
+
+        /* OPTION 4: Minimal Row */
+        .task-minimal {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 8px 0;
+            border-bottom: 1px solid #eee;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .task-minimal:hover {
+            background: #fafafa;
+            margin: 0 -8px;
+            padding: 8px;
+        }
+
+        .task-minimal .icon {
+            font-size: 12px;
+            color: #999;
+        }
+
+        .task-minimal.running .icon {
+            color: var(--theme-accent);
+        }
+
+        .task-minimal .type {
+            font-size: 9px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #999;
+            min-width: 60px;
+        }
+
+        .task-minimal .query {
+            flex: 1;
+            font-size: 12px;
+            color: #333;
+        }
+
+        .task-minimal .arrow {
+            color: #ccc;
+            font-size: 10px;
+        }
+
+        .task-minimal-result {
+            padding: 10px 0 10px 22px;
+            font-size: 11px;
+            color: #555;
+            border-bottom: 1px solid #eee;
+        }
+
+        /* OPTION 5: Terminal/Console Style */
+        .task-terminal {
+            background: #1a1a1a;
+            border-radius: 4px;
+            overflow: hidden;
+            font-size: 11px;
+        }
+
+        .task-terminal-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 12px;
+            background: #2a2a2a;
+            cursor: pointer;
+        }
+
+        .task-terminal-header:hover {
+            background: #333;
+        }
+
+        .task-terminal .prompt {
+            color: var(--theme-accent);
+        }
+
+        .task-terminal .type {
+            color: #888;
+        }
+
+        .task-terminal .query {
+            color: #f0f0f0;
+            flex: 1;
+        }
+
+        .task-terminal .status {
+            color: #888;
+            font-size: 10px;
+        }
+
+        .task-terminal.running .status {
+            color: var(--theme-accent);
+        }
+
+        .task-terminal-result {
+            padding: 10px 12px;
+            color: #ccc;
+            border-top: 1px solid #333;
+        }
+
+        /* OPTION 6: Inline Link Style */
+        .task-inline {
+            display: inline;
+        }
+
+        .task-inline-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            color: var(--theme-accent);
+            text-decoration: none;
+            border-bottom: 1px dashed var(--theme-accent);
+            cursor: pointer;
+            transition: all 0.2s;
+            font-size: 12px;
+        }
+
+        .task-inline-link:hover {
+            border-bottom-style: solid;
+        }
+
+        .task-inline-link .type {
+            font-size: 9px;
+            text-transform: uppercase;
+            opacity: 0.7;
+        }
+
+        .task-inline-link .status {
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            background: currentColor;
+            opacity: 0.5;
+        }
+
+        .task-inline-link.running .status {
+            opacity: 1;
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        /* OPTION 7: Accordion Style */
+        .task-accordion {
+            border-left: 2px solid #ddd;
+            padding-left: 12px;
+            cursor: pointer;
+        }
+
+        .task-accordion:hover {
+            border-left-color: #999;
+        }
+
+        .task-accordion.running {
+            border-left-color: var(--theme-accent);
+        }
+
+        .task-accordion-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .task-accordion .chevron {
+            font-size: 10px;
+            color: #999;
+            transition: transform 0.2s;
+        }
+
+        .task-accordion.expanded .chevron {
+            transform: rotate(90deg);
+        }
+
+        .task-accordion .type {
+            font-size: 9px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #999;
+        }
+
+        .task-accordion.running .type {
+            color: var(--theme-accent);
+        }
+
+        .task-accordion .query {
+            font-size: 12px;
+            color: #333;
+        }
+
+        .task-accordion-result {
+            margin-top: 8px;
+            padding: 10px;
+            background: #f9f9f9;
+            border-radius: 4px;
+            font-size: 11px;
+            color: #555;
+        }
+
+        /* OPTION 8: Status Bar Style */
+        .task-statusbar {
+            display: flex;
+            align-items: stretch;
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+            overflow: hidden;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .task-statusbar:hover {
+            border-color: #ccc;
+        }
+
+        .task-statusbar-indicator {
+            width: 4px;
+            background: #ddd;
+        }
+
+        .task-statusbar.running .task-statusbar-indicator {
+            background: var(--theme-accent);
+            animation: pulse-bg 1.5s ease-in-out infinite;
+        }
+
+        @keyframes pulse-bg {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+
+        .task-statusbar-content {
+            flex: 1;
+            padding: 8px 12px;
+        }
+
+        .task-statusbar-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .task-statusbar .type {
+            font-size: 9px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #999;
+        }
+
+        .task-statusbar .query {
+            flex: 1;
+            font-size: 12px;
+            color: #333;
+        }
+
+        .task-statusbar .status-text {
+            font-size: 10px;
+            color: #999;
+        }
+
+        .task-statusbar.running .status-text {
+            color: var(--theme-accent);
+        }
+
+        .task-statusbar-result {
+            margin-top: 8px;
+            padding-top: 8px;
+            border-top: 1px solid #eee;
+            font-size: 11px;
+            color: #555;
+        }
+
+        /* OPTION 9: Bracket/Code Style */
+        .task-bracket {
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        .task-bracket-header {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            padding: 4px 0;
+        }
+
+        .task-bracket-header:hover {
+            background: #f9f9f9;
+            margin: 0 -6px;
+            padding: 4px 6px;
+        }
+
+        .task-bracket .brace {
+            color: #999;
+        }
+
+        .task-bracket .type {
+            color: var(--theme-accent);
+            font-weight: 500;
+        }
+
+        .task-bracket .colon {
+            color: #999;
+        }
+
+        .task-bracket .query {
+            color: #333;
+        }
+
+        .task-bracket .status {
+            color: #999;
+            font-size: 10px;
+            margin-left: auto;
+        }
+
+        .task-bracket.running .status {
+            color: var(--theme-accent);
+        }
+
+        .task-bracket-result {
+            padding: 8px 0 8px 16px;
+            font-size: 11px;
+            color: #555;
+            border-left: 1px solid #ddd;
+            margin-left: 4px;
+        }
+
+        /* Shared animation */
+        @keyframes pulse {
+            0%, 100% {
+                opacity: 1;
+                transform: scale(1);
+            }
+            50% {
+                opacity: 0.5;
+                transform: scale(0.85);
+            }
+        }
+
+        @keyframes dot-fade {
+            0%, 80%, 100% { opacity: 0.2; }
+            40% { opacity: 1; }
+        }
+
+        /* ========================================
+           RUNNING ANIMATIONS SECTION
+           ======================================== */
+        .animation-demo {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 14px;
+            background: #f5f5f5;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 11px;
+            color: #333;
+        }
+
+        .animation-demo .text {
+            min-width: 180px;
+        }
+
+        /* Animation 1: Pulsing Dot (current) */
+        .anim-pulse-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--theme-accent);
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        /* Animation 2: Three Dots */
+        .anim-three-dots {
+            display: flex;
+            gap: 3px;
+        }
+
+        .anim-three-dots span {
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            background: var(--theme-accent);
+            animation: dot-fade 1.4s ease-in-out infinite;
+        }
+
+        .anim-three-dots span:nth-child(2) {
+            animation-delay: 0.2s;
+        }
+
+        .anim-three-dots span:nth-child(3) {
+            animation-delay: 0.4s;
+        }
+
+        /* Animation 3: Sine Wave */
+        .anim-sine-wave {
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            height: 16px;
+        }
+
+        .anim-sine-wave span {
+            width: 3px;
+            height: 3px;
+            border-radius: 50%;
+            background: var(--theme-accent);
+            animation: sine-wave 1.2s ease-in-out infinite;
+        }
+
+        .anim-sine-wave span:nth-child(1) { animation-delay: 0s; }
+        .anim-sine-wave span:nth-child(2) { animation-delay: 0.1s; }
+        .anim-sine-wave span:nth-child(3) { animation-delay: 0.2s; }
+        .anim-sine-wave span:nth-child(4) { animation-delay: 0.3s; }
+        .anim-sine-wave span:nth-child(5) { animation-delay: 0.4s; }
+
+        @keyframes sine-wave {
+            0%, 100% { transform: translateY(4px); }
+            50% { transform: translateY(-4px); }
+        }
+
+        /* Animation 4: Typing Dots */
+        .anim-typing {
+            font-family: inherit;
+            color: var(--theme-accent);
+        }
+
+        .anim-typing::after {
+            content: '';
+            animation: typing-dots 1.5s steps(4, end) infinite;
+        }
+
+        @keyframes typing-dots {
+            0% { content: ''; }
+            25% { content: '.'; }
+            50% { content: '..'; }
+            75% { content: '...'; }
+            100% { content: ''; }
+        }
+
+        /* Animation 5: Spinner Ring */
+        .anim-spinner {
+            width: 12px;
+            height: 12px;
+            border: 2px solid #e0e0e0;
+            border-top-color: var(--theme-accent);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Animation 6: Bar Wave */
+        .anim-bar-wave {
+            display: flex;
+            align-items: flex-end;
+            gap: 2px;
+            height: 12px;
+        }
+
+        .anim-bar-wave span {
+            width: 3px;
+            background: var(--theme-accent);
+            animation: bar-wave 1s ease-in-out infinite;
+        }
+
+        .anim-bar-wave span:nth-child(1) { animation-delay: 0s; }
+        .anim-bar-wave span:nth-child(2) { animation-delay: 0.1s; }
+        .anim-bar-wave span:nth-child(3) { animation-delay: 0.2s; }
+        .anim-bar-wave span:nth-child(4) { animation-delay: 0.3s; }
+
+        @keyframes bar-wave {
+            0%, 100% { height: 4px; }
+            50% { height: 12px; }
+        }
+
+        /* Animation 7: Single Orbit */
+        .anim-orbit-single {
+            width: 14px;
+            height: 14px;
+            position: relative;
+        }
+
+        .anim-orbit-single::before {
+            content: '';
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            background: var(--theme-accent);
+            border-radius: 50%;
+            animation: orbit-single 1s linear infinite;
+        }
+
+        @keyframes orbit-single {
+            0% { top: 0; left: 5px; }
+            25% { top: 5px; left: 10px; }
+            50% { top: 10px; left: 5px; }
+            75% { top: 5px; left: 0; }
+            100% { top: 0; left: 5px; }
+        }
+
+        /* Animation 8: Morphing */
+        .anim-morph {
+            width: 12px;
+            height: 12px;
+            background: var(--theme-accent);
+            animation: morph 2s ease-in-out infinite;
+        }
+
+        @keyframes morph {
+            0%, 100% { border-radius: 50%; transform: scale(1); }
+            25% { border-radius: 2px; transform: scale(0.9); }
+            50% { border-radius: 50%; transform: scale(0.8); }
+            75% { border-radius: 2px; transform: scale(0.9); }
+        }
+
+        /* Animation 9: Scan Line */
+        .anim-scan {
+            width: 30px;
+            height: 4px;
+            background: #e0e0e0;
+            border-radius: 2px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .anim-scan::after {
+            content: '';
+            position: absolute;
+            width: 10px;
+            height: 100%;
+            background: var(--theme-accent);
+            border-radius: 2px;
+            animation: scan 1s ease-in-out infinite;
+        }
+
+        @keyframes scan {
+            0% { left: -10px; }
+            100% { left: 30px; }
+        }
+
+        /* Animation 10: Blink Cursor */
+        .anim-cursor {
+            width: 2px;
+            height: 14px;
+            background: var(--theme-accent);
+            animation: blink 1s step-end infinite;
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0; }
+        }
+
+        /* Animation 11: DNA Helix */
+        .anim-helix {
+            display: flex;
+            align-items: center;
+            gap: 3px;
+            height: 14px;
+        }
+
+        .anim-helix span {
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            background: var(--theme-accent);
+            animation: helix 1.2s ease-in-out infinite;
+        }
+
+        .anim-helix span:nth-child(1) { animation-delay: 0s; }
+        .anim-helix span:nth-child(2) { animation-delay: 0.15s; }
+        .anim-helix span:nth-child(3) { animation-delay: 0.3s; }
+        .anim-helix span:nth-child(4) { animation-delay: 0.45s; }
+
+        @keyframes helix {
+            0%, 100% {
+                transform: translateY(-5px) scale(0.8);
+                opacity: 0.5;
+            }
+            50% {
+                transform: translateY(5px) scale(1);
+                opacity: 1;
+            }
+        }
+
+        /* Animation 12: Ripple */
+        .anim-ripple {
+            width: 14px;
+            height: 14px;
+            position: relative;
+        }
+
+        .anim-ripple span {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            border: 2px solid var(--theme-accent);
+            border-radius: 50%;
+            animation: ripple 1.5s ease-out infinite;
+        }
+
+        .anim-ripple span:nth-child(2) {
+            animation-delay: 0.5s;
+        }
+
+        @keyframes ripple {
+            0% { transform: scale(0.3); opacity: 1; }
+            100% { transform: scale(1.2); opacity: 0; }
+        }
+
+        /* Animation 13: SVG Sine Wave Line */
+        .anim-sine-line {
+            width: 40px;
+            height: 16px;
+        }
+
+        .anim-sine-line path {
+            fill: none;
+            stroke: var(--theme-accent);
+            stroke-width: 2;
+            stroke-linecap: round;
+            animation: sine-line-move 1s linear infinite;
+        }
+
+        @keyframes sine-line-move {
+            0% { stroke-dashoffset: 0; }
+            100% { stroke-dashoffset: -31.4; }
+        }
+
+        /* Animation 14: Bouncing Balls */
+        .anim-bounce {
+            display: flex;
+            align-items: flex-end;
+            gap: 4px;
+            height: 16px;
+        }
+
+        .anim-bounce span {
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            background: var(--theme-accent);
+            animation: bounce 0.6s ease-in-out infinite alternate;
+        }
+
+        .anim-bounce span:nth-child(1) { animation-delay: 0s; }
+        .anim-bounce span:nth-child(2) { animation-delay: 0.1s; }
+        .anim-bounce span:nth-child(3) { animation-delay: 0.2s; }
+
+        @keyframes bounce {
+            0% { transform: translateY(0); }
+            100% { transform: translateY(-10px); }
+        }
+
+        /* Animation 15: Glitch Text */
+        .anim-glitch {
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--theme-accent);
+            position: relative;
+            animation: glitch 2s infinite;
+        }
+
+        .anim-glitch::before,
+        .anim-glitch::after {
+            content: 'RUN';
+            position: absolute;
+            left: 0;
+            top: 0;
+            opacity: 0.8;
+        }
+
+        .anim-glitch::before {
+            animation: glitch-1 0.3s infinite;
+            color: #ff0000;
+            clip-path: polygon(0 0, 100% 0, 100% 35%, 0 35%);
+        }
+
+        .anim-glitch::after {
+            animation: glitch-2 0.3s infinite;
+            color: #00ffff;
+            clip-path: polygon(0 65%, 100% 65%, 100% 100%, 0 100%);
+        }
+
+        @keyframes glitch {
+            0%, 90%, 100% { opacity: 1; }
+            92%, 94%, 96% { opacity: 0.8; }
+        }
+
+        @keyframes glitch-1 {
+            0%, 100% { transform: translate(0); }
+            20% { transform: translate(-2px, 1px); }
+            40% { transform: translate(2px, -1px); }
+            60% { transform: translate(-1px, 1px); }
+        }
+
+        @keyframes glitch-2 {
+            0%, 100% { transform: translate(0); }
+            20% { transform: translate(2px, -1px); }
+            40% { transform: translate(-2px, 1px); }
+            60% { transform: translate(1px, -1px); }
+        }
+
+        /* Animation 16: Particle Swarm */
+        .anim-particles {
+            width: 24px;
+            height: 16px;
+            position: relative;
+        }
+
+        .anim-particles span {
+            position: absolute;
+            width: 3px;
+            height: 3px;
+            border-radius: 50%;
+            background: var(--theme-accent);
+        }
+
+        .anim-particles span:nth-child(1) { animation: particle1 1.5s ease-in-out infinite; }
+        .anim-particles span:nth-child(2) { animation: particle2 1.5s ease-in-out infinite 0.2s; }
+        .anim-particles span:nth-child(3) { animation: particle3 1.5s ease-in-out infinite 0.4s; }
+        .anim-particles span:nth-child(4) { animation: particle4 1.5s ease-in-out infinite 0.6s; }
+
+        @keyframes particle1 {
+            0%, 100% { top: 6px; left: 10px; opacity: 0.3; }
+            50% { top: 2px; left: 4px; opacity: 1; }
+        }
+        @keyframes particle2 {
+            0%, 100% { top: 6px; left: 10px; opacity: 0.3; }
+            50% { top: 12px; left: 18px; opacity: 1; }
+        }
+        @keyframes particle3 {
+            0%, 100% { top: 6px; left: 10px; opacity: 0.3; }
+            50% { top: 0px; left: 16px; opacity: 1; }
+        }
+        @keyframes particle4 {
+            0%, 100% { top: 6px; left: 10px; opacity: 0.3; }
+            50% { top: 10px; left: 2px; opacity: 1; }
+        }
+
+        /* Animation 17: Newton's Cradle */
+        .anim-cradle {
+            display: flex;
+            align-items: flex-start;
+            gap: 2px;
+            height: 18px;
+            padding-top: 2px;
+        }
+
+        .anim-cradle span {
+            width: 4px;
+            height: 14px;
+            position: relative;
+        }
+
+        .anim-cradle span::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            background: var(--theme-accent);
+        }
+
+        .anim-cradle span::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 1.5px;
+            width: 1px;
+            height: 10px;
+            background: #999;
+        }
+
+        .anim-cradle span:first-child {
+            transform-origin: top center;
+            animation: cradle-left 0.8s ease-in-out infinite;
+        }
+
+        .anim-cradle span:last-child {
+            transform-origin: top center;
+            animation: cradle-right 0.8s ease-in-out infinite;
+        }
+
+        @keyframes cradle-left {
+            0%, 50%, 100% { transform: rotate(0deg); }
+            25% { transform: rotate(-25deg); }
+        }
+
+        @keyframes cradle-right {
+            0%, 50%, 100% { transform: rotate(0deg); }
+            75% { transform: rotate(25deg); }
+        }
+
+        /* Animation 18: Matrix Rain */
+        .anim-matrix {
+            display: flex;
+            gap: 2px;
+            height: 16px;
+            overflow: hidden;
+        }
+
+        .anim-matrix span {
+            font-size: 8px;
+            color: var(--theme-accent);
+            animation: matrix-fall 0.8s linear infinite;
+            opacity: 0;
+        }
+
+        .anim-matrix span:nth-child(1) { animation-delay: 0s; }
+        .anim-matrix span:nth-child(2) { animation-delay: 0.15s; }
+        .anim-matrix span:nth-child(3) { animation-delay: 0.3s; }
+        .anim-matrix span:nth-child(4) { animation-delay: 0.45s; }
+        .anim-matrix span:nth-child(5) { animation-delay: 0.6s; }
+
+        @keyframes matrix-fall {
+            0% { transform: translateY(-10px); opacity: 0; }
+            20% { opacity: 1; }
+            80% { opacity: 1; }
+            100% { transform: translateY(16px); opacity: 0; }
+        }
+
+        /* Animation 19: Heartbeat */
+        .anim-heartbeat {
+            width: 14px;
+            height: 14px;
+            position: relative;
+        }
+
+        .anim-heartbeat::before {
+            content: '♥';
+            position: absolute;
+            font-size: 14px;
+            color: var(--theme-accent);
+            animation: heartbeat 1s ease-in-out infinite;
+        }
+
+        @keyframes heartbeat {
+            0%, 100% { transform: scale(1); }
+            15% { transform: scale(1.3); }
+            30% { transform: scale(1); }
+            45% { transform: scale(1.2); }
+            60% { transform: scale(1); }
+        }
+
+        /* Animation 20: Infinity Loop */
+        .anim-infinity {
+            width: 28px;
+            height: 14px;
+        }
+
+        .anim-infinity path {
+            fill: none;
+            stroke: var(--theme-accent);
+            stroke-width: 2;
+            stroke-linecap: round;
+            stroke-dasharray: 50;
+            stroke-dashoffset: 0;
+            animation: infinity-draw 2s linear infinite;
+        }
+
+        @keyframes infinity-draw {
+            0% { stroke-dashoffset: 0; }
+            100% { stroke-dashoffset: -100; }
+        }
+
+        /* Animation 21: Atom */
+        .anim-atom {
+            width: 20px;
+            height: 20px;
+            position: relative;
+        }
+
+        .anim-atom::before {
+            content: '';
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            background: var(--theme-accent);
+            border-radius: 50%;
+            top: 8px;
+            left: 8px;
+        }
+
+        .anim-atom span {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            border: 1px solid var(--theme-accent);
+            border-radius: 50%;
+            opacity: 0.5;
+        }
+
+        .anim-atom span:nth-child(1) {
+            transform: rotateX(70deg);
+            animation: atom-spin 1.5s linear infinite;
+        }
+
+        .anim-atom span:nth-child(2) {
+            transform: rotateX(70deg) rotateY(60deg);
+            animation: atom-spin 1.5s linear infinite 0.5s;
+        }
+
+        .anim-atom span:nth-child(3) {
+            transform: rotateX(70deg) rotateY(-60deg);
+            animation: atom-spin 1.5s linear infinite 1s;
+        }
+
+        @keyframes atom-spin {
+            0% { transform: rotateX(70deg) rotateZ(0deg); }
+            100% { transform: rotateX(70deg) rotateZ(360deg); }
+        }
+
+        /* Animation 22: Fire */
+        .anim-fire {
+            display: flex;
+            align-items: flex-end;
+            gap: 1px;
+            height: 16px;
+        }
+
+        .anim-fire span {
+            width: 4px;
+            background: linear-gradient(to top, var(--theme-accent), transparent);
+            border-radius: 50% 50% 20% 20%;
+            animation: fire-flicker 0.3s ease-in-out infinite alternate;
+        }
+
+        .anim-fire span:nth-child(1) { height: 8px; animation-delay: 0s; }
+        .anim-fire span:nth-child(2) { height: 12px; animation-delay: 0.1s; }
+        .anim-fire span:nth-child(3) { height: 10px; animation-delay: 0.05s; }
+
+        @keyframes fire-flicker {
+            0% { transform: scaleY(1) scaleX(1); opacity: 1; }
+            100% { transform: scaleY(1.2) scaleX(0.9); opacity: 0.8; }
+        }
+
+        /* Animation 23: DNA Double Helix */
+        .anim-dna {
+            display: flex;
+            align-items: center;
+            gap: 3px;
+            height: 16px;
+        }
+
+        .anim-dna span {
+            width: 3px;
+            height: 3px;
+            border-radius: 50%;
+            background: var(--theme-accent);
+            position: relative;
+        }
+
+        .anim-dna span::after {
+            content: '';
+            position: absolute;
+            width: 3px;
+            height: 3px;
+            border-radius: 50%;
+            background: var(--theme-accent);
+            opacity: 0.4;
+        }
+
+        .anim-dna span:nth-child(1) { animation: dna1 1s ease-in-out infinite; }
+        .anim-dna span:nth-child(2) { animation: dna2 1s ease-in-out infinite 0.125s; }
+        .anim-dna span:nth-child(3) { animation: dna3 1s ease-in-out infinite 0.25s; }
+        .anim-dna span:nth-child(4) { animation: dna4 1s ease-in-out infinite 0.375s; }
+        .anim-dna span:nth-child(5) { animation: dna1 1s ease-in-out infinite 0.5s; }
+        .anim-dna span:nth-child(6) { animation: dna2 1s ease-in-out infinite 0.625s; }
+
+        @keyframes dna1 {
+            0%, 100% { transform: translateY(-5px); }
+            50% { transform: translateY(5px); }
+        }
+        @keyframes dna2 {
+            0%, 100% { transform: translateY(-3px); }
+            50% { transform: translateY(3px); }
+        }
+        @keyframes dna3 {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(0px); }
+        }
+        @keyframes dna4 {
+            0%, 100% { transform: translateY(3px); }
+            50% { transform: translateY(-3px); }
+        }
+
+        /* Animation 24: Loading Bar with Shimmer */
+        .anim-shimmer {
+            width: 40px;
+            height: 6px;
+            background: #e0e0e0;
+            border-radius: 3px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .anim-shimmer::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 60%;
+            height: 100%;
+            background: var(--theme-accent);
+            border-radius: 3px;
+        }
+
+        .anim-shimmer::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.4), transparent);
+            animation: shimmer 1.5s infinite;
+        }
+
+        @keyframes shimmer {
+            0% { left: -100%; }
+            100% { left: 100%; }
+        }
+
+        /* ========================================
+           BATTERY INDICATOR
+           ======================================== */
+
+        /* Battery Loading Indicator */
+        .anim-battery {
+            width: 20px;
+            height: 10px;
+            border: 1.5px solid var(--theme-accent);
+            display: flex;
+            align-items: center;
+            gap: 1px;
+            padding: 1px;
+        }
+
+        .anim-battery span {
+            flex: 1;
+            height: 100%;
+            background: var(--theme-accent);
+            opacity: 0;
+        }
+
+        .anim-battery span:nth-child(1) {
+            animation: battery-fill 2s steps(1) infinite;
+        }
+        .anim-battery span:nth-child(2) {
+            animation: battery-fill 2s steps(1) infinite 0.2s;
+        }
+        .anim-battery span:nth-child(3) {
+            animation: battery-fill 2s steps(1) infinite 0.4s;
+        }
+        .anim-battery span:nth-child(4) {
+            animation: battery-fill 2s steps(1) infinite 0.6s;
+        }
+        .anim-battery span:nth-child(5) {
+            animation: battery-fill 2s steps(1) infinite 0.8s;
+        }
+
+        @keyframes battery-fill {
+            0%, 19% { opacity: 0; }
+            20%, 80% { opacity: 1; }
+            81%, 100% { opacity: 0; }
+        }
+
+        /* Battery Complete (full) */
+        .anim-battery.complete span {
+            opacity: 1;
+            animation: none;
+        }
+
+        /* White version for dark backgrounds */
+        .anim-battery.white {
+            border-color: white;
+        }
+        .anim-battery.white span {
+            background: white;
+        }
+
+        /* ========================================
+           ORBITING DOTS INDICATOR
+           ======================================== */
+
+        .anim-orbit {
+            width: 14px;
+            height: 14px;
+            position: relative;
+            animation: orbit-rotate 1.2s linear infinite;
+        }
+
+        .anim-orbit span {
+            position: absolute;
+            width: 3px;
+            height: 3px;
+            border-radius: 50%;
+            background: var(--theme-accent);
+            top: 50%;
+            left: 50%;
+        }
+
+        /* 3 dots at 120° intervals on a 7px radius circle */
+        .anim-orbit span:nth-child(1) {
+            transform: translate(-50%, -50%) translateY(-5px);
+        }
+
+        .anim-orbit span:nth-child(2) {
+            transform: translate(-50%, -50%) rotate(120deg) translateY(-5px);
+        }
+
+        .anim-orbit span:nth-child(3) {
+            transform: translate(-50%, -50%) rotate(240deg) translateY(-5px);
+        }
+
+        @keyframes orbit-rotate {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* White version for dark backgrounds */
+        .anim-orbit.white span {
+            background: white;
+        }
+
+    </style>
+</head>
+<body>
+    <h1>Task Widget Design Options</h1>
+
+    <!-- FINAL CANDIDATE -->
+    <div class="section">
+        <div class="section-title">Final Candidate</div>
+        <div class="variants">
+
+            <!-- Running state -->
+            <div>
+                <div class="label">Running</div>
+                <div class="task-final running">
+                    <div class="task-final-bar">
+                        <span class="type">TASK: RESEARCH</span>
+                        <div class="bar-right">
+                            <div class="running-indicator">
+                                <span></span><span></span><span></span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="task-final-body">
+                        <div class="task-section">
+                            <div class="section-label">QUERY</div>
+                            <div class="section-content">Research the best machine learning frameworks for production deployment, comparing their performance characteristics, ease of deployment, and community support</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Completed - collapsed -->
+            <div>
+                <div class="label">Completed (result collapsed)</div>
+                <div class="task-final">
+                    <div class="task-final-bar">
+                        <span class="type">TASK: CODE</span>
+                        <div class="bar-right">
+                            <span class="done-check">✓</span>
+                        </div>
+                    </div>
+                    <div class="task-final-body">
+                        <div class="task-section">
+                            <div class="section-label">QUERY</div>
+                            <div class="section-content">Write a Python script that preprocesses the dataset by removing duplicates, normalizing numeric columns, and encoding categorical variables</div>
+                        </div>
+                        <div class="task-section collapsible collapsed">
+                            <div class="section-label clickable">
+                                <span class="section-label-text">RESULT</span>
+                                <span class="chevron">▶</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Completed - expanded -->
+            <div>
+                <div class="label">Completed (result expanded)</div>
+                <div class="task-final">
+                    <div class="task-final-bar">
+                        <span class="type">TASK: CODE</span>
+                        <div class="bar-right">
+                            <span class="done-check">✓</span>
+                        </div>
+                    </div>
+                    <div class="task-final-body">
+                        <div class="task-section">
+                            <div class="section-label">QUERY</div>
+                            <div class="section-content">Write a Python script that preprocesses the dataset by removing duplicates, normalizing numeric columns, and encoding categorical variables</div>
+                        </div>
+                        <div class="task-section collapsible">
+                            <div class="section-label clickable">
+                                <span class="section-label-text">RESULT</span>
+                                <span class="chevron">▼</span>
+                            </div>
+                            <div class="section-content">Processed 10,000 records. Removed 234 duplicates, normalized 15 columns, encoded 8 categorical variables.</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- OTHER OPTIONS (for reference) -->
+    <div class="section">
+        <div class="section-title">Other Options (A, E)</div>
+        <div class="variants">
+
+            <!-- Option A: Subtle/Light Header -->
+            <div>
+                <div class="label">A: Subtle header (running)</div>
+                <div class="task-stacked running">
+                    <div class="task-stacked-header">
+                        <span class="type">TASK: RESEARCH</span>
+                        <div class="bar-right">
+                            <div class="running-indicator">
+                                <span></span><span></span><span></span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="task-stacked-body">
+                        <div class="task-section">
+                            <div class="section-label">QUERY</div>
+                            <div class="section-content">Research the best machine learning frameworks for production deployment, comparing their performance characteristics, ease of deployment, and community support</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div>
+                <div class="label">A: Subtle header (completed, collapsed)</div>
+                <div class="task-stacked">
+                    <div class="task-stacked-header">
+                        <span class="type">TASK: CODE</span>
+                        <div class="bar-right">
+                            <span class="done-check">✓</span>
+                        </div>
+                    </div>
+                    <div class="task-stacked-body">
+                        <div class="task-section">
+                            <div class="section-label">QUERY</div>
+                            <div class="section-content">Write a Python script that preprocesses the dataset by removing duplicates, normalizing numeric columns, and encoding categorical variables</div>
+                        </div>
+                        <div class="task-section collapsible collapsed">
+                            <div class="section-label clickable">
+                                <span>RESULT</span>
+                                <span class="chevron">▶</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div>
+                <div class="label">A: Subtle header (completed, expanded)</div>
+                <div class="task-stacked">
+                    <div class="task-stacked-header">
+                        <span class="type">TASK: CODE</span>
+                        <div class="bar-right">
+                            <span class="done-check">✓</span>
+                        </div>
+                    </div>
+                    <div class="task-stacked-body">
+                        <div class="task-section">
+                            <div class="section-label">QUERY</div>
+                            <div class="section-content">Write a Python script that preprocesses the dataset by removing duplicates, normalizing numeric columns, and encoding categorical variables</div>
+                        </div>
+                        <div class="task-section collapsible">
+                            <div class="section-label clickable">
+                                <span>RESULT</span>
+                                <span class="chevron">▼</span>
+                            </div>
+                            <div class="section-content">Processed 10,000 records. Removed 234 duplicates, normalized 15 columns, encoded 8 categorical variables.</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Option E: Minimal indent -->
+            <div>
+                <div class="label">E: Minimal indent (running)</div>
+                <div class="task-indent running">
+                    <div class="task-indent-header">
+                        <span class="indicator"></span>
+                        <span class="type">research</span>
+                    </div>
+                    <div class="task-indent-query">Research the best machine learning frameworks for production deployment, comparing their performance characteristics, ease of deployment, and community support</div>
+                </div>
+            </div>
+            <div>
+                <div class="label">E: Minimal indent (completed)</div>
+                <div class="task-indent">
+                    <div class="task-indent-header">
+                        <span class="indicator done">✓</span>
+                        <span class="type">code</span>
+                    </div>
+                    <div class="task-indent-query">Write a Python script that preprocesses the dataset by removing duplicates, normalizing numeric columns, and encoding categorical variables</div>
+                    <div class="task-indent-result">
+                        Processed 10,000 records. Removed 234 duplicates, normalized 15 columns.
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- SHORT WIDGET OPTIONS (for reference) -->
+
+    <!-- OPTION 1: Pill/Badge -->
+    <div class="section">
+        <div class="section-title">Option 1: Pill / Badge</div>
+        <div class="variants">
+            <div>
+                <div class="label">Running</div>
+                <div class="task-pill running">
+                    <span class="type">Research</span>
+                    <span class="query">ML Frameworks for Production</span>
+                    <span class="status"></span>
+                </div>
+            </div>
+            <div>
+                <div class="label">Completed</div>
+                <div class="task-pill">
+                    <span class="type">Code</span>
+                    <span class="query">Data Preprocessing Script</span>
+                    <span class="status"></span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- OPTION 2: Ghost/Outlined -->
+    <div class="section">
+        <div class="section-title">Option 2: Outlined / Ghost</div>
+        <div class="variants">
+            <div>
+                <div class="label">Running</div>
+                <div class="task-ghost running">
+                    <div class="task-ghost-header">
+                        <span class="type">Research</span>
+                        <span class="query">ML Frameworks for Production</span>
+                        <span class="status-text">analyzing...</span>
+                    </div>
+                </div>
+            </div>
+            <div>
+                <div class="label">Completed with result</div>
+                <div class="task-ghost">
+                    <div class="task-ghost-header">
+                        <span class="type">Code</span>
+                        <span class="query">Data Preprocessing Script</span>
+                        <span class="status-text">done</span>
+                    </div>
+                    <div class="task-ghost-result">
+                        Processed 10,000 records. Removed 234 duplicates, normalized 15 columns.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- OPTION 3: Top Accent -->
+    <div class="section">
+        <div class="section-title">Option 3: Top Accent Card</div>
+        <div class="variants">
+            <div>
+                <div class="label">Running</div>
+                <div class="task-top-accent running">
+                    <div class="task-top-accent-header">
+                        <span class="type">Research</span>
+                        <span class="query">ML Frameworks for Production</span>
+                        <span class="status-dot"></span>
+                    </div>
+                </div>
+            </div>
+            <div>
+                <div class="label">Completed with result</div>
+                <div class="task-top-accent">
+                    <div class="task-top-accent-header">
+                        <span class="type">Code</span>
+                        <span class="query">Data Preprocessing Script</span>
+                        <span class="status-dot"></span>
+                    </div>
+                    <div class="task-top-accent-result">
+                        Processed 10,000 records. Removed 234 duplicates, normalized 15 columns.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- OPTION 4: Minimal Row -->
+    <div class="section">
+        <div class="section-title">Option 4: Minimal Row</div>
+        <div class="variants">
+            <div>
+                <div class="label">Running</div>
+                <div class="task-minimal running">
+                    <span class="icon">●</span>
+                    <span class="type">Research</span>
+                    <span class="query">ML Frameworks for Production</span>
+                    <span class="arrow">→</span>
+                </div>
+            </div>
+            <div>
+                <div class="label">Completed with result</div>
+                <div class="task-minimal">
+                    <span class="icon">○</span>
+                    <span class="type">Code</span>
+                    <span class="query">Data Preprocessing Script</span>
+                    <span class="arrow">→</span>
+                </div>
+                <div class="task-minimal-result">
+                    Processed 10,000 records. Removed 234 duplicates, normalized 15 columns.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- OPTION 5: Terminal -->
+    <div class="section">
+        <div class="section-title">Option 5: Terminal / Console</div>
+        <div class="variants">
+            <div>
+                <div class="label">Running</div>
+                <div class="task-terminal running">
+                    <div class="task-terminal-header">
+                        <span class="prompt">$</span>
+                        <span class="type">research</span>
+                        <span class="query">"ML Frameworks for Production"</span>
+                        <span class="status">running...</span>
+                    </div>
+                </div>
+            </div>
+            <div>
+                <div class="label">Completed with result</div>
+                <div class="task-terminal">
+                    <div class="task-terminal-header">
+                        <span class="prompt">$</span>
+                        <span class="type">code</span>
+                        <span class="query">"Data Preprocessing Script"</span>
+                        <span class="status">exit 0</span>
+                    </div>
+                    <div class="task-terminal-result">
+                        Processed 10,000 records. Removed 234 duplicates, normalized 15 columns.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- OPTION 6: Inline Link -->
+    <div class="section">
+        <div class="section-title">Option 6: Inline Link</div>
+        <div class="variants">
+            <div>
+                <div class="label">Running (inline with text)</div>
+                <p style="font-size: 12px; color: #333;">
+                    I'm researching that now: <span class="task-inline-link running"><span class="type">research:</span> ML Frameworks for Production <span class="status"></span></span>
+                </p>
+            </div>
+            <div>
+                <div class="label">Completed (inline with text)</div>
+                <p style="font-size: 12px; color: #333;">
+                    Here are the results from <span class="task-inline-link"><span class="type">code:</span> Data Preprocessing Script</span>
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- OPTION 7: Accordion -->
+    <div class="section">
+        <div class="section-title">Option 7: Accordion / Tree</div>
+        <div class="variants">
+            <div>
+                <div class="label">Running</div>
+                <div class="task-accordion running">
+                    <div class="task-accordion-header">
+                        <span class="chevron">▶</span>
+                        <span class="type">Research</span>
+                        <span class="query">ML Frameworks for Production</span>
+                    </div>
+                </div>
+            </div>
+            <div>
+                <div class="label">Completed with result (expanded)</div>
+                <div class="task-accordion expanded">
+                    <div class="task-accordion-header">
+                        <span class="chevron">▶</span>
+                        <span class="type">Code</span>
+                        <span class="query">Data Preprocessing Script</span>
+                    </div>
+                    <div class="task-accordion-result">
+                        Processed 10,000 records. Removed 234 duplicates, normalized 15 columns.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- OPTION 8: Status Bar -->
+    <div class="section">
+        <div class="section-title">Option 8: Status Bar</div>
+        <div class="variants">
+            <div>
+                <div class="label">Running</div>
+                <div class="task-statusbar running">
+                    <div class="task-statusbar-indicator"></div>
+                    <div class="task-statusbar-content">
+                        <div class="task-statusbar-header">
+                            <span class="type">Research</span>
+                            <span class="query">ML Frameworks for Production</span>
+                            <span class="status-text">analyzing...</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div>
+                <div class="label">Completed with result</div>
+                <div class="task-statusbar">
+                    <div class="task-statusbar-indicator"></div>
+                    <div class="task-statusbar-content">
+                        <div class="task-statusbar-header">
+                            <span class="type">Code</span>
+                            <span class="query">Data Preprocessing Script</span>
+                            <span class="status-text">done</span>
+                        </div>
+                        <div class="task-statusbar-result">
+                            Processed 10,000 records. Removed 234 duplicates, normalized 15 columns.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- OPTION 9: Bracket/Code -->
+    <div class="section">
+        <div class="section-title">Option 9: Bracket / Code Style</div>
+        <div class="variants">
+            <div>
+                <div class="label">Running</div>
+                <div class="task-bracket running">
+                    <div class="task-bracket-header">
+                        <span class="brace">[</span><span class="type">research</span><span class="brace">]</span>
+                        <span class="query">ML Frameworks for Production</span>
+                        <span class="status">...</span>
+                    </div>
+                </div>
+            </div>
+            <div>
+                <div class="label">Completed with result</div>
+                <div class="task-bracket">
+                    <div class="task-bracket-header">
+                        <span class="brace">[</span><span class="type">code</span><span class="brace">]</span>
+                        <span class="query">Data Preprocessing Script</span>
+                        <span class="status">✓</span>
+                    </div>
+                    <div class="task-bracket-result">
+                        Processed 10,000 records. Removed 234 duplicates, normalized 15 columns.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- RUNNING ANIMATIONS -->
+    <div class="section">
+        <div class="section-title">Running State Animations</div>
+        <div class="variants" style="gap: 12px;">
+
+            <div class="animation-demo">
+                <span class="text">1. Pulsing Dot (current)</span>
+                <div class="anim-pulse-dot"></div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">2. Three Dots (fade)</span>
+                <div class="anim-three-dots">
+                    <span></span><span></span><span></span>
+                </div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">3. Sine Wave</span>
+                <div class="anim-sine-wave">
+                    <span></span><span></span><span></span><span></span><span></span>
+                </div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">4. Typing Dots</span>
+                <span class="anim-typing"></span>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">5. Spinner Ring</span>
+                <div class="anim-spinner"></div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">6. Bar Wave (equalizer)</span>
+                <div class="anim-bar-wave">
+                    <span></span><span></span><span></span><span></span>
+                </div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">7. Orbit (single)</span>
+                <div class="anim-orbit-single"></div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">8. Morphing Shape</span>
+                <div class="anim-morph"></div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">9. Scan Line</span>
+                <div class="anim-scan"></div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">10. Blink Cursor</span>
+                <div class="anim-cursor"></div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">11. DNA Helix</span>
+                <div class="anim-helix">
+                    <span></span><span></span><span></span><span></span>
+                </div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">12. Ripple</span>
+                <div class="anim-ripple">
+                    <span></span><span></span>
+                </div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">13. Sine Wave Line (SVG)</span>
+                <svg class="anim-sine-line" viewBox="0 0 40 16">
+                    <path d="M0,8 Q5,2 10,8 T20,8 T30,8 T40,8" stroke-dasharray="31.4" />
+                </svg>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">14. Bouncing Balls</span>
+                <div class="anim-bounce">
+                    <span></span><span></span><span></span>
+                </div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">15. Glitch Text</span>
+                <span class="anim-glitch">RUN</span>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">16. Particle Swarm</span>
+                <div class="anim-particles">
+                    <span></span><span></span><span></span><span></span>
+                </div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">17. Newton's Cradle</span>
+                <div class="anim-cradle">
+                    <span></span><span></span><span></span><span></span><span></span>
+                </div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">18. Matrix Rain</span>
+                <div class="anim-matrix">
+                    <span>1</span><span>0</span><span>1</span><span>1</span><span>0</span>
+                </div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">19. Heartbeat</span>
+                <div class="anim-heartbeat"></div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">20. Infinity Loop (SVG)</span>
+                <svg class="anim-infinity" viewBox="0 0 28 14">
+                    <path d="M7,7 C7,3 3,3 3,7 C3,11 7,11 7,7 C7,3 14,3 14,7 C14,11 21,11 21,7 C21,3 25,3 25,7 C25,11 21,11 21,7 C21,3 14,3 14,7" />
+                </svg>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">21. Atom</span>
+                <div class="anim-atom">
+                    <span></span><span></span><span></span>
+                </div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">22. Fire</span>
+                <div class="anim-fire">
+                    <span></span><span></span><span></span>
+                </div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">23. DNA Double Helix</span>
+                <div class="anim-dna">
+                    <span></span><span></span><span></span><span></span><span></span><span></span>
+                </div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">24. Shimmer Bar</span>
+                <div class="anim-shimmer"></div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- BATTERY INDICATOR -->
+    <div class="section">
+        <div class="section-title">Battery Indicator</div>
+        <div class="variants" style="gap: 12px;">
+
+            <div class="animation-demo">
+                <span class="text">Loading (bars fill sequentially)</span>
+                <div class="anim-battery">
+                    <span></span><span></span><span></span><span></span><span></span>
+                </div>
+            </div>
+
+            <div class="animation-demo">
+                <span class="text">Complete (full)</span>
+                <div class="anim-battery complete">
+                    <span></span><span></span><span></span><span></span><span></span>
+                </div>
+            </div>
+
+            <div class="animation-demo" style="background: var(--theme-accent); padding: 8px 12px; border-radius: 4px;">
+                <span class="text" style="color: white;">Loading (white, for dark bg)</span>
+                <div class="anim-battery white">
+                    <span></span><span></span><span></span><span></span><span></span>
+                </div>
+            </div>
+
+            <div class="animation-demo" style="background: var(--theme-accent); padding: 8px 12px; border-radius: 4px;">
+                <span class="text" style="color: white;">Complete (white, for dark bg)</span>
+                <div class="anim-battery white complete">
+                    <span></span><span></span><span></span><span></span><span></span>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- ORBITING DOTS INDICATOR -->
+    <div class="section">
+        <div class="section-title">Orbiting Dots Indicator</div>
+        <div class="variants" style="gap: 12px;">
+
+            <div class="animation-demo">
+                <span class="text">Orbiting dots (3 dots rotating)</span>
+                <div class="anim-orbit">
+                    <span></span><span></span><span></span>
+                </div>
+            </div>
+
+            <div class="animation-demo" style="background: var(--theme-accent); padding: 8px 12px; border-radius: 4px;">
+                <span class="text" style="color: white;">Orbiting dots (white, for dark bg)</span>
+                <div class="anim-orbit white">
+                    <span></span><span></span><span></span>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+</body>
+</html>
