@@ -143,7 +143,8 @@ def stream_command_center(client, model: str, messages: List[Dict]):
                     yield {
                         "type": "launch",
                         "notebook_type": notebook_type,
-                        "initial_message": initial_message
+                        "initial_message": initial_message,
+                        "tool_call_id": tool_call.id
                     }
 
                     # Add tool call to message history for context

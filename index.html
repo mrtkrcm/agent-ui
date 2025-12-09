@@ -26,6 +26,7 @@
                 </div>
             </div>
             <div class="tab-bar-spacer"></div>
+            <button class="debug-btn" id="debugBtn">DEBUG</button>
             <button class="settings-btn" id="settingsBtn">SETTINGS</button>
         </div>
 
@@ -44,6 +45,7 @@
                             <button class="launcher-btn" data-type="code">CODE</button>
                             <button class="launcher-btn" data-type="research">RESEARCH</button>
                             <button class="launcher-btn" data-type="chat">CHAT</button>
+                            <button class="debug-btn" id="debugBtn">DEBUG</button>
                         </div>
                     </div>
 
@@ -141,144 +143,160 @@
                 </div>
             </div>
 
-            <!-- Settings Tab -->
-            <div class="tab-content" data-content-id="settings">
-                <div class="settings-interface">
-                    <div class="settings-header">
-                        <h2>SETTINGS</h2>
-                    </div>
-                    <div class="settings-body">
-                        <div class="settings-section">
-                            <label class="settings-label">
-                                <span class="label-text">LLM ENDPOINT</span>
-                                <span class="label-description">OpenAI-compatible API endpoint (e.g., https://api.openai.com/v1)</span>
-                            </label>
-                            <input type="text" id="setting-endpoint" class="settings-input" placeholder="https://api.openai.com/v1">
-                        </div>
+        </div>
+    </div>
 
-                        <div class="settings-section">
-                            <label class="settings-label">
-                                <span class="label-text">API TOKEN (OPTIONAL)</span>
-                                <span class="label-description">Authentication token for the LLM API</span>
-                            </label>
-                            <input type="password" id="setting-token" class="settings-input" placeholder="Leave empty if not required">
-                        </div>
+    <!-- Settings Panel -->
+    <div class="settings-panel" id="settingsPanel">
+        <div class="settings-panel-header">
+            <h3>SETTINGS</h3>
+            <button class="settings-panel-close" id="settingsPanelClose">×</button>
+        </div>
+        <div class="settings-panel-body" id="settingsPanelBody">
+            <div class="settings-body">
+                <div class="settings-section">
+                    <label class="settings-label">
+                        <span class="label-text">LLM ENDPOINT</span>
+                        <span class="label-description">OpenAI-compatible API endpoint (e.g., https://api.openai.com/v1)</span>
+                    </label>
+                    <input type="text" id="setting-endpoint" class="settings-input" placeholder="https://api.openai.com/v1">
+                </div>
 
-                        <div class="settings-section">
-                            <label class="settings-label">
-                                <span class="label-text">MODEL</span>
-                                <span class="label-description">Default model name (e.g., gpt-4, gpt-3.5-turbo)</span>
-                            </label>
-                            <input type="text" id="setting-model" class="settings-input" placeholder="gpt-4">
-                        </div>
+                <div class="settings-section">
+                    <label class="settings-label">
+                        <span class="label-text">API TOKEN (OPTIONAL)</span>
+                        <span class="label-description">Authentication token for the LLM API</span>
+                    </label>
+                    <input type="password" id="setting-token" class="settings-input" placeholder="Leave empty if not required">
+                </div>
 
-                        <div class="settings-section">
-                            <label class="settings-label">
-                                <span class="label-text">E2B API KEY (OPTIONAL)</span>
-                                <span class="label-description">Required for code execution in CODE notebooks</span>
-                            </label>
-                            <input type="password" id="setting-e2b-key" class="settings-input" placeholder="Leave empty if not using code execution">
-                        </div>
+                <div class="settings-section">
+                    <label class="settings-label">
+                        <span class="label-text">MODEL</span>
+                        <span class="label-description">Default model name (e.g., gpt-4, gpt-3.5-turbo)</span>
+                    </label>
+                    <input type="text" id="setting-model" class="settings-input" placeholder="gpt-4">
+                </div>
 
-                        <div class="settings-section">
-                            <label class="settings-label">
-                                <span class="label-text">SERPER API KEY (OPTIONAL)</span>
-                                <span class="label-description">Required for web search in RESEARCH notebooks</span>
-                            </label>
-                            <input type="password" id="setting-serper-key" class="settings-input" placeholder="Leave empty if not using research">
-                        </div>
+                <div class="settings-section">
+                    <label class="settings-label">
+                        <span class="label-text">E2B API KEY (OPTIONAL)</span>
+                        <span class="label-description">Required for code execution in CODE notebooks</span>
+                    </label>
+                    <input type="password" id="setting-e2b-key" class="settings-input" placeholder="Leave empty if not using code execution">
+                </div>
 
-                        <div class="settings-section">
-                            <label class="settings-label">
-                                <span class="label-text">NOTEBOOK-SPECIFIC MODELS (OPTIONAL)</span>
-                                <span class="label-description">Override default model for specific notebook types</span>
-                            </label>
-                            <div style="display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: center;">
-                                <label style="font-size: 11px; color: #666;">AGENT:</label>
-                                <input type="text" id="setting-model-agent" class="settings-input" placeholder="Use default">
+                <div class="settings-section">
+                    <label class="settings-label">
+                        <span class="label-text">SERPER API KEY (OPTIONAL)</span>
+                        <span class="label-description">Required for web search in RESEARCH notebooks</span>
+                    </label>
+                    <input type="password" id="setting-serper-key" class="settings-input" placeholder="Leave empty if not using research">
+                </div>
 
-                                <label style="font-size: 11px; color: #666;">CODE:</label>
-                                <input type="text" id="setting-model-code" class="settings-input" placeholder="Use default">
+                <div class="settings-section">
+                    <label class="settings-label">
+                        <span class="label-text">NOTEBOOK-SPECIFIC MODELS (OPTIONAL)</span>
+                        <span class="label-description">Override default model for specific notebook types</span>
+                    </label>
+                    <div style="display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: center;">
+                        <label style="font-size: 11px; color: #666;">AGENT:</label>
+                        <input type="text" id="setting-model-agent" class="settings-input" placeholder="Use default">
 
-                                <label style="font-size: 11px; color: #666;">RESEARCH:</label>
-                                <input type="text" id="setting-model-research" class="settings-input" placeholder="Use default">
+                        <label style="font-size: 11px; color: #666;">CODE:</label>
+                        <input type="text" id="setting-model-code" class="settings-input" placeholder="Use default">
 
-                                <label style="font-size: 11px; color: #666;">CHAT:</label>
-                                <input type="text" id="setting-model-chat" class="settings-input" placeholder="Use default">
-                            </div>
-                        </div>
+                        <label style="font-size: 11px; color: #666;">RESEARCH:</label>
+                        <input type="text" id="setting-model-research" class="settings-input" placeholder="Use default">
 
-                        <div class="settings-section">
-                            <label class="settings-label">
-                                <span class="label-text">RESEARCH SUB-AGENT MODEL (OPTIONAL)</span>
-                                <span class="label-description">Smaller/faster model for analyzing individual web pages during research</span>
-                            </label>
-                            <input type="text" id="setting-research-sub-agent-model" class="settings-input" placeholder="Use research model or default">
-                        </div>
-
-                        <div class="settings-section">
-                            <label class="settings-label">
-                                <span class="label-text">RESEARCH PARALLEL WORKERS (OPTIONAL)</span>
-                                <span class="label-description">Number of web pages to analyze in parallel (default: 8)</span>
-                            </label>
-                            <input type="number" id="setting-research-parallel-workers" class="settings-input" placeholder="8" min="1" max="20">
-                        </div>
-
-                        <div class="settings-section">
-                            <label class="settings-label">
-                                <span class="label-text">RESEARCH MAX WEBSITES (OPTIONAL)</span>
-                                <span class="label-description">Maximum number of websites to analyze per research session (default: 50)</span>
-                            </label>
-                            <input type="number" id="setting-research-max-websites" class="settings-input" placeholder="50" min="10" max="200">
-                        </div>
-
-                        <div class="settings-section">
-                            <label class="settings-label">
-                                <span class="label-text">THEME COLOR</span>
-                                <span class="label-description">Color theme for action widgets and accents</span>
-                            </label>
-                            <div class="theme-color-picker" id="theme-color-picker">
-                                <div class="theme-option" data-theme="forest">
-                                    <div class="theme-preview" style="border-color: #1b5e20; background: #e8f5e9;"></div>
-                                    <span class="theme-name">Forest</span>
-                                </div>
-                                <div class="theme-option" data-theme="sapphire">
-                                    <div class="theme-preview" style="border-color: #0d47a1; background: #e3f2fd;"></div>
-                                    <span class="theme-name">Sapphire</span>
-                                </div>
-                                <div class="theme-option" data-theme="ocean">
-                                    <div class="theme-preview" style="border-color: #00796b; background: #e0f2f1;"></div>
-                                    <span class="theme-name">Ocean</span>
-                                </div>
-                                <div class="theme-option" data-theme="midnight">
-                                    <div class="theme-preview" style="border-color: #283593; background: #e8eaf6;"></div>
-                                    <span class="theme-name">Midnight</span>
-                                </div>
-                                <div class="theme-option" data-theme="steel">
-                                    <div class="theme-preview" style="border-color: #455a64; background: #eceff1;"></div>
-                                    <span class="theme-name">Steel</span>
-                                </div>
-                                <div class="theme-option" data-theme="depths">
-                                    <div class="theme-preview" style="border-color: #01579b; background: #e3f2fd;"></div>
-                                    <span class="theme-name">Depths</span>
-                                </div>
-                                <div class="theme-option" data-theme="ember">
-                                    <div class="theme-preview" style="border-color: #b71c1c; background: #fbe9e7;"></div>
-                                    <span class="theme-name">Ember</span>
-                                </div>
-                            </div>
-                            <input type="hidden" id="setting-theme-color" value="forest">
-                        </div>
-
-                        <div class="settings-actions">
-                            <button class="settings-save-btn" id="saveSettingsBtn">SAVE</button>
-                            <button class="settings-cancel-btn" id="cancelSettingsBtn">CANCEL</button>
-                        </div>
-
-                        <div class="settings-status" id="settingsStatus"></div>
+                        <label style="font-size: 11px; color: #666;">CHAT:</label>
+                        <input type="text" id="setting-model-chat" class="settings-input" placeholder="Use default">
                     </div>
                 </div>
+
+                <div class="settings-section">
+                    <label class="settings-label">
+                        <span class="label-text">RESEARCH SUB-AGENT MODEL (OPTIONAL)</span>
+                        <span class="label-description">Smaller/faster model for analyzing individual web pages during research</span>
+                    </label>
+                    <input type="text" id="setting-research-sub-agent-model" class="settings-input" placeholder="Use research model or default">
+                </div>
+
+                <div class="settings-section">
+                    <label class="settings-label">
+                        <span class="label-text">RESEARCH PARALLEL WORKERS (OPTIONAL)</span>
+                        <span class="label-description">Number of web pages to analyze in parallel (default: 8)</span>
+                    </label>
+                    <input type="number" id="setting-research-parallel-workers" class="settings-input" placeholder="8" min="1" max="20">
+                </div>
+
+                <div class="settings-section">
+                    <label class="settings-label">
+                        <span class="label-text">RESEARCH MAX WEBSITES (OPTIONAL)</span>
+                        <span class="label-description">Maximum number of websites to analyze per research session (default: 50)</span>
+                    </label>
+                    <input type="number" id="setting-research-max-websites" class="settings-input" placeholder="50" min="10" max="200">
+                </div>
+
+                <div class="settings-section">
+                    <label class="settings-label">
+                        <span class="label-text">THEME COLOR</span>
+                        <span class="label-description">Color theme for action widgets and accents</span>
+                    </label>
+                    <div class="theme-color-picker" id="theme-color-picker">
+                        <div class="theme-option" data-theme="forest">
+                            <div class="theme-preview" style="border-color: #1b5e20; background: #e8f5e9;"></div>
+                            <span class="theme-name">Forest</span>
+                        </div>
+                        <div class="theme-option" data-theme="sapphire">
+                            <div class="theme-preview" style="border-color: #0d47a1; background: #e3f2fd;"></div>
+                            <span class="theme-name">Sapphire</span>
+                        </div>
+                        <div class="theme-option" data-theme="ocean">
+                            <div class="theme-preview" style="border-color: #00796b; background: #e0f2f1;"></div>
+                            <span class="theme-name">Ocean</span>
+                        </div>
+                        <div class="theme-option" data-theme="midnight">
+                            <div class="theme-preview" style="border-color: #283593; background: #e8eaf6;"></div>
+                            <span class="theme-name">Midnight</span>
+                        </div>
+                        <div class="theme-option" data-theme="steel">
+                            <div class="theme-preview" style="border-color: #455a64; background: #eceff1;"></div>
+                            <span class="theme-name">Steel</span>
+                        </div>
+                        <div class="theme-option" data-theme="depths">
+                            <div class="theme-preview" style="border-color: #01579b; background: #e3f2fd;"></div>
+                            <span class="theme-name">Depths</span>
+                        </div>
+                        <div class="theme-option" data-theme="ember">
+                            <div class="theme-preview" style="border-color: #b71c1c; background: #fbe9e7;"></div>
+                            <span class="theme-name">Ember</span>
+                        </div>
+                    </div>
+                    <input type="hidden" id="setting-theme-color" value="forest">
+                </div>
+
+                <div class="settings-actions">
+                    <button class="settings-save-btn" id="saveSettingsBtn">SAVE</button>
+                    <button class="settings-cancel-btn" id="cancelSettingsBtn">CANCEL</button>
+                </div>
+
+                <div class="settings-status" id="settingsStatus"></div>
             </div>
+        </div>
+    </div>
+
+    <!-- Debug Panel -->
+    <div class="debug-panel" id="debugPanel">
+        <div class="debug-header">
+            <h3>DEBUG: Message History</h3>
+            <button class="debug-close" id="debugClose">×</button>
+        </div>
+        <div class="debug-body">
+            <div class="debug-controls">
+                <button class="debug-refresh" id="debugRefresh">Refresh</button>
+            </div>
+            <pre class="debug-content" id="debugContent">No message history available yet.</pre>
         </div>
     </div>
 

@@ -6,6 +6,7 @@ from typing import List, Optional, Dict
 import json
 import httpx
 import os
+from datetime import datetime
 
 app = FastAPI(title="Productive API")
 
@@ -38,6 +39,14 @@ except ImportError:
 # Session management for sandboxes
 SANDBOXES: Dict[str, any] = {}
 SANDBOX_TIMEOUT = 300
+
+# Debug: Store message history for debugging per tab
+# Structure: {tab_id: [{call_number: int, timestamp: str, messages: List[dict]}]}
+MESSAGE_HISTORY: Dict[str, List[Dict]] = {}
+
+# Conversation history per tab (persistent across requests)
+# Structure: {tab_id: [messages...]}
+CONVERSATION_HISTORY: Dict[str, List[Dict]] = {}
 
 # CORS middleware for frontend connection
 app.add_middleware(
@@ -167,6 +176,23 @@ Focus on being conversational, helpful, and easy to understand.
 }
 
 
+def record_api_call(tab_id: str, messages: List[dict]):
+    """Record an API call for debugging purposes"""
+    global MESSAGE_HISTORY
+
+    if tab_id not in MESSAGE_HISTORY:
+        MESSAGE_HISTORY[tab_id] = []
+
+    call_number = len(MESSAGE_HISTORY[tab_id]) + 1
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    MESSAGE_HISTORY[tab_id].append({
+        "call_number": call_number,
+        "timestamp": timestamp,
+        "messages": messages
+    })
+
+
 class Message(BaseModel):
     role: str
     content: str
@@ -209,7 +235,8 @@ async def stream_code_notebook(
     token: Optional[str],
     model: str,
     e2b_key: str,
-    session_id: str
+    session_id: str,
+    tab_id: str = "default"
 ):
     """Handle code notebook with execution capabilities"""
 
@@ -237,6 +264,9 @@ async def stream_code_notebook(
         full_messages = [
             {"role": "system", "content": system_prompt}
         ] + messages
+
+        # Store for debugging
+        record_api_call(tab_id, full_messages)
 
         # Stream code execution
         for update in stream_code_execution(client, model, full_messages, sbx):
@@ -288,7 +318,8 @@ async def stream_research_notebook(
     serper_key: str,
     sub_agent_model: Optional[str] = None,
     parallel_workers: Optional[int] = None,
-    max_websites: Optional[int] = None
+    max_websites: Optional[int] = None,
+    tab_id: str = "default"
 ):
     """Handle research notebook with web search"""
 
@@ -314,6 +345,10 @@ async def stream_research_notebook(
         # Get system prompt for research
         system_prompt = SYSTEM_PROMPTS.get("research", "")
 
+        # Store for debugging (simplified version for research)
+        full_messages = [{"role": "system", "content": system_prompt}] + messages
+        record_api_call(tab_id, full_messages)
+
         # Use sub-agent model if provided, otherwise fall back to main model
         analysis_model = sub_agent_model if sub_agent_model else model
 
@@ -338,30 +373,61 @@ async def stream_command_center_notebook(
     messages: List[dict],
     endpoint: str,
     token: Optional[str],
-    model: str
+    model: str,
+    tab_id: str = "0"
 ):
     """Handle command center with tool-based notebook launching"""
 
     if not COMMAND_AVAILABLE:
         # Fallback to regular chat if command tools not available
-        async for chunk in stream_chat_response(messages, endpoint, token, model, "command"):
+        async for chunk in stream_chat_response(messages, endpoint, token, model, "command", tab_id):
             yield chunk
         return
+
+    global CONVERSATION_HISTORY
 
     try:
         # Create OpenAI client
         client = OpenAI(base_url=endpoint, api_key=token)
 
+        # Get or initialize conversation history for this tab
+        if tab_id not in CONVERSATION_HISTORY:
+            CONVERSATION_HISTORY[tab_id] = []
+
         # Add system prompt for command center
         system_prompt = SYSTEM_PROMPTS["command"]
-        full_messages = [
-            {"role": "system", "content": system_prompt}
-        ] + messages
+
+        # Build full messages: system + stored history + new messages
+        print(f"DEBUG: tab_id={tab_id}, incoming messages={messages}")
+        print(f"DEBUG: stored history length={len(CONVERSATION_HISTORY[tab_id])}")
+
+        # On first call, history is empty, so just use incoming messages
+        # On subsequent calls, append only new messages
+        if not CONVERSATION_HISTORY[tab_id]:
+            # First message - use all incoming messages
+            full_messages = [{"role": "system", "content": system_prompt}] + messages
+            print(f"DEBUG: First call, full_messages length={len(full_messages)}")
+        else:
+            # Subsequent messages - use stored history + incoming messages
+            # The incoming messages should only be the new user message
+            full_messages = [{"role": "system", "content": system_prompt}] + CONVERSATION_HISTORY[tab_id] + messages
+            print(f"DEBUG: Subsequent call, full_messages length={len(full_messages)}")
+
+        # Store for debugging
+        record_api_call(tab_id, full_messages)
 
         # Stream command center execution
         for update in stream_command_center(client, model, full_messages):
             # Forward updates to frontend
             yield f"data: {json.dumps(update)}\n\n"
+
+        # After streaming completes, update persistent conversation history
+        # Remove system prompt and filter out empty assistant messages
+        conversation_without_system = [
+            msg for msg in full_messages
+            if msg.get("role") != "system" and not (msg.get("role") == "assistant" and not msg.get("content") and not msg.get("tool_calls"))
+        ]
+        CONVERSATION_HISTORY[tab_id] = conversation_without_system
 
     except Exception as e:
         import traceback
@@ -375,7 +441,8 @@ async def stream_chat_response(
     endpoint: str,
     token: Optional[str],
     model: str,
-    notebook_type: str
+    notebook_type: str,
+    tab_id: str = "default"
 ):
     """Proxy stream from user's configured LLM endpoint"""
 
@@ -391,6 +458,9 @@ async def stream_chat_response(
         full_messages = [
             {"role": "system", "content": system_prompt}
         ] + messages
+
+        # Store for debugging
+        record_api_call(tab_id, full_messages)
 
         # Handle Hugging Face endpoint with fallback to HF_TOKEN
         if not token and "huggingface.co" in endpoint:
@@ -543,6 +613,9 @@ async def chat_stream(request: ChatRequest):
     # Convert Pydantic models to dicts
     messages = [{"role": msg.role, "content": msg.content} for msg in request.messages]
 
+    # Get tab_id for debugging
+    tab_id = request.notebook_id or "0"
+
     # Route to code execution handler for code notebooks
     if request.notebook_type == "code":
         # Use notebook_id as session key, fallback to "default" if not provided
@@ -555,7 +628,8 @@ async def chat_stream(request: ChatRequest):
                 request.token,
                 request.model or "gpt-4",
                 request.e2b_key or "",
-                session_id
+                session_id,
+                tab_id
             ),
             media_type="text/event-stream",
             headers={
@@ -575,7 +649,9 @@ async def chat_stream(request: ChatRequest):
                 request.model or "gpt-4",
                 request.serper_key or "",
                 request.research_sub_agent_model,
-                request.research_parallel_workers
+                request.research_parallel_workers,
+                None,
+                tab_id
             ),
             media_type="text/event-stream",
             headers={
@@ -592,7 +668,8 @@ async def chat_stream(request: ChatRequest):
                 messages,
                 request.endpoint,
                 request.token,
-                request.model or "gpt-4"
+                request.model or "gpt-4",
+                tab_id
             ),
             media_type="text/event-stream",
             headers={
@@ -609,7 +686,8 @@ async def chat_stream(request: ChatRequest):
             request.endpoint,
             request.token,
             request.model or "gpt-4",
-            request.notebook_type
+            request.notebook_type,
+            tab_id
         ),
         media_type="text/event-stream",
         headers={
@@ -678,6 +756,40 @@ async def stop_sandbox(request: SandboxStopRequest):
             return {"success": False, "error": f"Failed to stop sandbox: {str(e)}"}
 
     return {"success": True, "message": "No sandbox found for this session"}
+
+
+@app.post("/api/conversation/add-tool-response")
+async def add_tool_response(request: dict):
+    """Add a tool response to the conversation history when a notebook returns a result"""
+    global CONVERSATION_HISTORY
+
+    tab_id = request.get("tab_id", "0")
+    tool_call_id = request.get("tool_call_id")
+    content = request.get("content")
+
+    if not tool_call_id or not content:
+        return {"success": False, "error": "tool_call_id and content are required"}
+
+    # Initialize if needed
+    if tab_id not in CONVERSATION_HISTORY:
+        CONVERSATION_HISTORY[tab_id] = []
+
+    # Add tool response to conversation history
+    CONVERSATION_HISTORY[tab_id].append({
+        "role": "tool",
+        "tool_call_id": tool_call_id,
+        "content": content
+    })
+
+    return {"success": True}
+
+
+@app.get("/api/debug/messages/{tab_id}")
+async def get_debug_messages(tab_id: str):
+    """Get the message history for a specific tab for debugging"""
+    if tab_id in MESSAGE_HISTORY:
+        return {"calls": MESSAGE_HISTORY[tab_id]}
+    return {"calls": []}
 
 
 @app.get("/health")

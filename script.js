@@ -18,6 +18,9 @@ let settings = {
 // Track action widgets for result updates (maps tabId -> widget element)
 const actionWidgets = {};
 
+// Track tool call IDs for result updates (maps tabId -> tool_call_id)
+const toolCallIds = {};
+
 // Track notebook counters for each type
 let notebookCounters = {
     'agent': 0,
@@ -42,6 +45,15 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 function initializeEventListeners() {
+    // Constrain text selection to message-content only
+    document.addEventListener('selectstart', (e) => {
+        const target = e.target;
+        const messageContent = target.closest('.message-content');
+        if (!messageContent && target.closest('.message')) {
+            e.preventDefault();
+        }
+    });
+
     // Launcher buttons in command center
     document.querySelectorAll('.launcher-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
@@ -107,13 +119,8 @@ function initializeEventListeners() {
         }
     });
 
-    // Settings button
-    const settingsBtn = document.getElementById('settingsBtn');
-    if (settingsBtn) {
-        settingsBtn.addEventListener('click', () => {
-            openSettings();
-        });
-    }
+    // Settings button - now handled in settings panel section below
+    // (removed old openSettings() call)
 
     // Save settings button
     const saveSettingsBtn = document.getElementById('saveSettingsBtn');
@@ -127,7 +134,12 @@ function initializeEventListeners() {
     const cancelSettingsBtn = document.getElementById('cancelSettingsBtn');
     if (cancelSettingsBtn) {
         cancelSettingsBtn.addEventListener('click', () => {
-            switchToTab(0); // Go back to command center
+            const settingsPanel = document.getElementById('settingsPanel');
+            const settingsBtn = document.getElementById('settingsBtn');
+            const appContainer = document.querySelector('.app-container');
+            if (settingsPanel) settingsPanel.classList.remove('active');
+            if (settingsBtn) settingsBtn.classList.remove('active');
+            if (appContainer) appContainer.classList.remove('panel-open');
         });
     }
 
@@ -337,7 +349,7 @@ async function sendMessage(tabId) {
     userMsg.className = 'message user';
     userMsg.innerHTML = `
         <div class="message-label">USER</div>
-        <div class="message-content">${escapeHtml(message)}</div>
+        <div class="message-content">${escapeHtml(message.trim())}</div>
     `;
     chatContainer.appendChild(userMsg);
 
@@ -356,8 +368,16 @@ async function sendMessage(tabId) {
     // Determine notebook type from chat container ID
     const notebookType = getNotebookTypeFromContainer(chatContainer);
 
-    // Get conversation history (including the just-added user message)
-    const messages = getConversationHistory(chatContainer);
+    // For command center, only send the new user message (backend maintains history)
+    // For other notebooks, send full conversation history
+    let messages;
+    if (notebookType === 'command') {
+        // Only send the last user message
+        messages = [{ role: 'user', content: message }];
+    } else {
+        // Get full conversation history for other notebooks
+        messages = getConversationHistory(chatContainer);
+    }
 
     // Stream response from backend
     await streamChatResponse(messages, chatContainer, notebookType, tabId);
@@ -438,8 +458,29 @@ function getConversationHistory(chatContainer) {
             if (label === 'user') {
                 messages.push({ role: 'user', content: content });
             } else if (label === 'assistant') {
-                // Don't include empty or special messages
-                if (content.trim() && !content.includes('msg-')) {
+                // Check if this message has a tool call
+                const toolCallData = msg.getAttribute('data-tool-call');
+                if (toolCallData) {
+                    // This is a tool call message - add it in the proper format
+                    const toolCall = JSON.parse(toolCallData);
+                    messages.push({
+                        role: 'assistant',
+                        content: '',
+                        tool_calls: [{
+                            id: 'tool_' + Date.now(),
+                            type: 'function',
+                            function: {
+                                name: `launch_${toolCall.notebook_type}_notebook`,
+                                arguments: JSON.stringify({
+                                    task: toolCall.message,
+                                    topic: toolCall.message,
+                                    message: toolCall.message
+                                })
+                            }
+                        }]
+                    });
+                } else if (content.trim() && !content.includes('msg-') && !content.includes('→ Launched')) {
+                    // Regular assistant message (exclude launch notifications)
                     messages.push({ role: 'assistant', content: content });
                 }
             }
@@ -629,9 +670,13 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         // Tool-based notebook launch from command center
                         const notebookType = data.notebook_type;
                         const initialMessage = data.initial_message;
+                        const toolCallId = data.tool_call_id;
 
+                        // The action widget will show the launch, no need for a visible assistant message
                         handleActionToken(notebookType, initialMessage, (targetTabId) => {
                             showActionWidget(chatContainer, notebookType, initialMessage, targetTabId);
+                            // Store tool call ID for this notebook tab so we can send result back
+                            toolCallIds[targetTabId] = toolCallId;
                         });
 
                         // Reset current message element so any subsequent thinking starts fresh
@@ -824,7 +869,7 @@ function showActionWidget(chatContainer, action, message, targetTabId) {
     actionWidgets[targetTabId] = widget;
 }
 
-function updateActionWidgetWithResult(tabId, resultContent, figures) {
+async function updateActionWidgetWithResult(tabId, resultContent, figures) {
     const widget = actionWidgets[tabId];
     if (!widget) return;
 
@@ -835,6 +880,27 @@ function updateActionWidgetWithResult(tabId, resultContent, figures) {
     if (statusText) {
         // Remove trailing dots and change text
         statusText.textContent = statusText.textContent.replace('Opening', 'Completed').replace(/\.+$/, '');
+    }
+
+    // Send result back to backend to update conversation history
+    const toolCallId = toolCallIds[tabId];
+    if (toolCallId) {
+        try {
+            // Get the command center tab ID (tab 0)
+            const commandTabId = '0';
+
+            await fetch('http://localhost:8000/api/conversation/add-tool-response', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    tab_id: commandTabId,
+                    tool_call_id: toolCallId,
+                    content: resultContent
+                })
+            });
+        } catch (error) {
+            console.error('Failed to update conversation history with result:', error);
+        }
     }
 
     // Replace <figure_x> tags with placeholders BEFORE markdown processing
@@ -1136,9 +1202,6 @@ function openSettings() {
     const status = document.getElementById('settingsStatus');
     status.className = 'settings-status';
     status.textContent = '';
-
-    // Switch to settings view
-    switchToTab('settings');
 }
 
 function saveSettings() {
@@ -1215,43 +1278,50 @@ const themeColors = {
         border: '#1b5e20',
         bg: '#e8f5e9',
         hoverBg: '#c8e6c9',
-        accent: '#1b5e20'
+        accent: '#1b5e20',
+        accentRgb: '27, 94, 32'
     },
     sapphire: {
         border: '#0d47a1',
         bg: '#e3f2fd',
         hoverBg: '#bbdefb',
-        accent: '#0d47a1'
+        accent: '#0d47a1',
+        accentRgb: '13, 71, 161'
     },
     ocean: {
         border: '#00796b',
         bg: '#e0f2f1',
         hoverBg: '#b2dfdb',
-        accent: '#004d40'
+        accent: '#004d40',
+        accentRgb: '0, 77, 64'
     },
     midnight: {
         border: '#283593',
         bg: '#e8eaf6',
         hoverBg: '#c5cae9',
-        accent: '#1a237e'
+        accent: '#1a237e',
+        accentRgb: '26, 35, 126'
     },
     steel: {
         border: '#455a64',
         bg: '#eceff1',
         hoverBg: '#cfd8dc',
-        accent: '#263238'
+        accent: '#263238',
+        accentRgb: '38, 50, 56'
     },
     depths: {
         border: '#01579b',
         bg: '#e3f2fd',
         hoverBg: '#bbdefb',
-        accent: '#01579b'
+        accent: '#01579b',
+        accentRgb: '1, 87, 155'
     },
     ember: {
         border: '#b71c1c',
         bg: '#fbe9e7',
         hoverBg: '#ffccbc',
-        accent: '#b71c1c'
+        accent: '#b71c1c',
+        accentRgb: '183, 28, 28'
     }
 };
 
@@ -1264,6 +1334,7 @@ function applyTheme(themeName) {
     root.style.setProperty('--theme-bg', theme.bg);
     root.style.setProperty('--theme-hover-bg', theme.hoverBg);
     root.style.setProperty('--theme-accent', theme.accent);
+    root.style.setProperty('--theme-accent-rgb', theme.accentRgb);
 }
 
 // Export settings for use in API calls
@@ -1387,3 +1458,129 @@ function openImageModal(src) {
     modalImg.src = src;
     modal.style.display = 'block';
 }
+
+// ============= DEBUG PANEL =============
+
+const debugPanel = document.getElementById('debugPanel');
+const debugBtn = document.getElementById('debugBtn');
+const debugClose = document.getElementById('debugClose');
+const debugRefresh = document.getElementById('debugRefresh');
+const debugContent = document.getElementById('debugContent');
+
+// Toggle debug panel
+if (debugBtn) {
+    debugBtn.addEventListener('click', () => {
+        const isOpening = !debugPanel.classList.contains('active');
+
+        // Close settings panel if open
+        settingsPanel.classList.remove('active');
+        settingsBtn.classList.remove('active');
+
+        // Toggle debug panel
+        debugPanel.classList.toggle('active');
+        debugBtn.classList.toggle('active');
+
+        // Shift content when opening, unshift when closing
+        if (isOpening) {
+            appContainer.classList.add('panel-open');
+            loadDebugMessages();
+        } else {
+            appContainer.classList.remove('panel-open');
+        }
+    });
+}
+
+// Close debug panel
+if (debugClose) {
+    debugClose.addEventListener('click', () => {
+        debugPanel.classList.remove('active');
+        debugBtn.classList.remove('active');
+        appContainer.classList.remove('panel-open');
+    });
+}
+
+// Refresh debug messages
+if (debugRefresh) {
+    debugRefresh.addEventListener('click', () => {
+        loadDebugMessages();
+    });
+}
+
+// Load debug messages from backend
+async function loadDebugMessages() {
+    try {
+        debugContent.innerHTML = '<div style="padding: 10px; color: #666;">Loading...</div>';
+
+        // Get current active tab ID
+        const activeTab = document.querySelector('.tab.active');
+        const tabId = activeTab ? activeTab.dataset.tabId : '0';
+
+        const response = await fetch(`http://localhost:8000/api/debug/messages/${tabId}`);
+
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+
+        const data = await response.json();
+
+        if (data.calls && data.calls.length > 0) {
+            // Create collapsible UI for each API call
+            let html = '';
+            data.calls.forEach((call, index) => {
+                const isExpanded = index === data.calls.length - 1; // Expand only the last call by default
+                html += `<div class="debug-call-item"><div class="debug-call-header" onclick="toggleDebugCall(${index})"><span class="debug-call-arrow" id="arrow-${index}">${isExpanded ? '▼' : '▶'}</span><span class="debug-call-title">LLM Call #${call.call_number}</span><span class="debug-call-time">${call.timestamp}</span></div><pre class="debug-call-content" id="call-${index}" style="display: ${isExpanded ? 'block' : 'none'};">${JSON.stringify(call.messages, null, 2)}</pre></div>`;
+            });
+            debugContent.innerHTML = html;
+        } else {
+            debugContent.innerHTML = '<div style="padding: 10px; color: #666;">No message history available yet.<br><br>Send a message in this tab to see the message history here.</div>';
+        }
+    } catch (error) {
+        console.error('Failed to load debug messages:', error);
+        debugContent.innerHTML = `<div style="padding: 10px; color: #d32f2f;">Error loading debug messages: ${error.message}</div>`;
+    }
+}
+
+// Toggle debug call expansion
+window.toggleDebugCall = function(index) {
+    const content = document.getElementById(`call-${index}`);
+    const arrow = document.getElementById(`arrow-${index}`);
+    if (content.style.display === 'none') {
+        content.style.display = 'block';
+        arrow.textContent = '▼';
+    } else {
+        content.style.display = 'none';
+        arrow.textContent = '▶';
+    }
+}
+
+// ============= SETTINGS PANEL =============
+
+const settingsPanel = document.getElementById('settingsPanel');
+const settingsPanelBody = document.getElementById('settingsPanelBody');
+const settingsPanelClose = document.getElementById('settingsPanelClose');
+const settingsBtn = document.getElementById('settingsBtn');
+const appContainer = document.querySelector('.app-container');
+
+
+// Open settings panel when SETTINGS button is clicked
+if (settingsBtn) {
+    settingsBtn.addEventListener('click', () => {
+        openSettings(); // Populate form fields with current values
+        settingsPanel.classList.add('active');
+        settingsBtn.classList.add('active');
+        appContainer.classList.add('panel-open');
+        // Close debug panel if open
+        debugPanel.classList.remove('active');
+        debugBtn.classList.remove('active');
+    });
+}
+
+// Close settings panel
+if (settingsPanelClose) {
+    settingsPanelClose.addEventListener('click', () => {
+        settingsPanel.classList.remove('active');
+        settingsBtn.classList.remove('active');
+        appContainer.classList.remove('panel-open');
+    });
+}
+
