@@ -1,6 +1,7 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from typing import List, Optional, Dict
 import json
@@ -9,6 +10,9 @@ import os
 from datetime import datetime
 
 app = FastAPI(title="Productive API")
+
+# Get the project root directory (parent of backend/)
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # For code execution
 try:
@@ -152,11 +156,12 @@ When presenting your final research report:
    | Item 2   | Data    |
 
 5. Only use prose for context and synthesis that can't be tabulated
+6. DO NOT include a title or heading like "Research Report:" - start directly with your findings
 
 When you have completed your research, wrap your final report in <result> tags:
 
 <result>
-Your concise, table-based report here
+Your concise, table-based report here (NO title/heading)
 </result>
 
 The report will be sent back to the main interface.
@@ -541,8 +546,10 @@ async def stream_chat_response(
         yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
 
 
-@app.get("/")
-async def root():
+# NOTE: Root "/" endpoint now serves index.html (see serve_index at end of file)
+# API info is available at /api/info instead
+@app.get("/api/info")
+async def api_info():
     return {
         "message": "Productive API - LLM Proxy Server",
         "version": "1.0.0",
@@ -798,8 +805,9 @@ async def health():
     return {"status": "healthy"}
 
 
-# Settings file path (relative to backend directory)
-SETTINGS_FILE = os.path.join(os.path.dirname(__file__), "..", "settings.json")
+# File paths (relative to project root)
+SETTINGS_FILE = os.path.join(PROJECT_ROOT, "settings.json")
+WORKSPACE_FILE = os.path.join(PROJECT_ROOT, "workspace.json")
 
 
 @app.get("/api/settings")
@@ -832,6 +840,120 @@ async def save_settings(settings: dict):
         raise HTTPException(status_code=500, detail=f"Failed to save settings: {str(e)}")
 
 
+# ============================================
+# Workspace State Persistence
+# ============================================
+
+def get_default_workspace():
+    """Return default empty workspace state"""
+    return {
+        "version": 1,
+        "tabCounter": 1,
+        "activeTabId": 0,
+        "notebookCounters": {
+            "agent": 0,
+            "code": 0,
+            "research": 0,
+            "chat": 0
+        },
+        "tabs": [
+            {
+                "id": 0,
+                "type": "command-center",
+                "title": "COMMAND",
+                "messages": []
+            }
+        ]
+    }
+
+
+@app.get("/api/workspace")
+async def get_workspace():
+    """Load workspace state from workspace.json file"""
+    try:
+        if os.path.exists(WORKSPACE_FILE):
+            with open(WORKSPACE_FILE, "r") as f:
+                workspace = json.load(f)
+            return workspace
+        else:
+            # Return default workspace if file doesn't exist
+            return get_default_workspace()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to read workspace: {str(e)}")
+
+
+@app.post("/api/workspace")
+async def save_workspace(workspace: dict):
+    """Save workspace state to workspace.json file"""
+    try:
+        with open(WORKSPACE_FILE, "w") as f:
+            json.dump(workspace, f, indent=2)
+        return {"success": True}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to save workspace: {str(e)}")
+
+
+@app.post("/api/workspace/clear")
+async def clear_workspace():
+    """Clear workspace and start fresh"""
+    try:
+        default_workspace = get_default_workspace()
+        with open(WORKSPACE_FILE, "w") as f:
+            json.dump(default_workspace, f, indent=2)
+        return {"success": True, "workspace": default_workspace}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to clear workspace: {str(e)}")
+
+
+# ============================================
+# Static File Serving (Frontend)
+# ============================================
+
+@app.get("/")
+async def serve_index():
+    """Serve the main index.html file"""
+    index_path = os.path.join(PROJECT_ROOT, "index.html")
+    if os.path.exists(index_path):
+        return FileResponse(index_path, media_type="text/html")
+    raise HTTPException(status_code=404, detail="index.html not found")
+
+
+# Serve static files (JS, CSS) - must be after API routes
+# Mount at root to serve script.js, style.css, research-ui.js directly
+app.mount("/", StaticFiles(directory=PROJECT_ROOT, html=False), name="static")
+
+
 if __name__ == "__main__":
+    import argparse
+    import webbrowser
+    import threading
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+
+    parser = argparse.ArgumentParser(description="Productive API Server")
+    parser.add_argument("--clean", action="store_true", help="Clear workspace at startup")
+    parser.add_argument("--port", type=int, default=8765, help="Port to run the server on (default: 8765)")
+    parser.add_argument("--no-browser", action="store_true", help="Don't open browser automatically")
+    args = parser.parse_args()
+
+    # Clear workspace if --clean flag is provided
+    if args.clean:
+        print("Clearing workspace...")
+        default_workspace = get_default_workspace()
+        with open(WORKSPACE_FILE, "w") as f:
+            json.dump(default_workspace, f, indent=2)
+        print("Workspace cleared.")
+
+    url = f"http://localhost:{args.port}"
+    print(f"Starting Productive server...")
+    print(f"Project root: {PROJECT_ROOT}")
+    print(f"Opening {url} in your browser...")
+
+    # Open browser after a short delay to let the server start
+    if not args.no_browser:
+        def open_browser():
+            import time
+            time.sleep(1)  # Wait for server to start
+            webbrowser.open(url)
+        threading.Thread(target=open_browser, daemon=True).start()
+
+    uvicorn.run(app, host="0.0.0.0", port=args.port)

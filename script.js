@@ -37,10 +37,14 @@ const notebookTitles = {
     'chat': 'CHAT'
 };
 
+// Debounce timer for workspace saving
+let saveWorkspaceTimer = null;
+
 // Initialize
 document.addEventListener('DOMContentLoaded', async () => {
     await loadSettings();
     applyTheme(settings.themeColor || 'forest');
+    await loadWorkspace();
     initializeEventListeners();
 });
 
@@ -242,6 +246,9 @@ function createNotebookTab(type, initialMessage = null, autoSwitch = true) {
         }
     }
 
+    // Save workspace state after creating new tab
+    saveWorkspaceDebounced();
+
     return tabId; // Return the tabId so we can reference it
 }
 
@@ -251,9 +258,9 @@ function createNotebookContent(type, tabId) {
     }
 
     const placeholders = {
-        'agent': 'Enter task for agent...',
-        'code': 'Enter code query...',
-        'research': 'Enter research topic...',
+        'agent': 'Enter message...',
+        'code': 'Enter message...',
+        'research': 'Enter message...',
         'chat': 'Enter message...'
     };
 
@@ -311,6 +318,9 @@ function switchToTab(tabId) {
             tab.classList.add('active');
             content.classList.add('active');
             activeTabId = tabId;
+
+            // Save workspace state after switching tabs
+            saveWorkspaceDebounced();
         }
     }
 }
@@ -335,6 +345,9 @@ function closeTab(tabId) {
         if (activeTabId === tabId) {
             switchToTab(0);
         }
+
+        // Save workspace state after closing tab
+        saveWorkspaceDebounced();
     }
 }
 
@@ -398,11 +411,14 @@ async function sendMessage(tabId) {
     input.disabled = false;
     input.focus();
     setTabGenerating(tabId, false);
+
+    // Save workspace state after message exchange completes
+    saveWorkspaceDebounced();
 }
 
 async function generateNotebookTitle(tabId, query) {
     const currentSettings = getSettings();
-    const backendEndpoint = 'http://localhost:8000/api';
+    const backendEndpoint = 'http://localhost:8765/api';
     const llmEndpoint = currentSettings.endpoint || 'https://api.openai.com/v1';
     const modelToUse = currentSettings.model || 'gpt-4';
 
@@ -428,6 +444,8 @@ async function generateNotebookTitle(tabId, query) {
                 const titleEl = tab.querySelector('.tab-title');
                 if (titleEl) {
                     titleEl.textContent = title.toUpperCase();
+                    // Save workspace after title update
+                    saveWorkspaceDebounced();
                 }
             }
         }
@@ -507,7 +525,7 @@ function getConversationHistory(chatContainer) {
 
 async function streamChatResponse(messages, chatContainer, notebookType, tabId) {
     const currentSettings = getSettings();
-    const backendEndpoint = 'http://localhost:8000/api';
+    const backendEndpoint = 'http://localhost:8765/api';
     const llmEndpoint = currentSettings.endpoint || 'https://api.openai.com/v1';
 
     // Determine which model to use
@@ -628,7 +646,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         const resultDiv = document.createElement('div');
                         resultDiv.className = 'research-report';
                         resultDiv.innerHTML = `
-                            <div class="report-header">Report</div>
+                            <div class="report-header">Result</div>
                             <div class="report-content">${html}</div>
                         `;
                         chatContainer.appendChild(resultDiv);
@@ -900,7 +918,7 @@ async function updateActionWidgetWithResult(tabId, resultContent, figures) {
             // Get the command center tab ID (tab 0)
             const commandTabId = '0';
 
-            await fetch('http://localhost:8000/api/conversation/add-tool-response', {
+            await fetch('http://localhost:8765/api/conversation/add-tool-response', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -1167,11 +1185,555 @@ function parseMarkdown(text) {
     return processedLines.join('\n');
 }
 
+// ============================================
+// Workspace State Persistence
+// ============================================
+
+async function loadWorkspace() {
+    try {
+        const response = await fetch('http://localhost:8765/api/workspace');
+        if (response.ok) {
+            const workspace = await response.json();
+            console.log('Workspace loaded:', workspace);
+            restoreWorkspace(workspace);
+        }
+    } catch (e) {
+        console.log('Could not load workspace from backend:', e);
+    }
+}
+
+function restoreWorkspace(workspace) {
+    // Restore counters
+    tabCounter = workspace.tabCounter || 1;
+    notebookCounters = workspace.notebookCounters || {
+        'agent': 0,
+        'code': 0,
+        'research': 0,
+        'chat': 0
+    };
+
+    // Restore tabs (skip command center as it already exists in HTML)
+    const tabs = workspace.tabs || [];
+    for (const tabData of tabs) {
+        if (tabData.id === 0) {
+            // Restore command center messages
+            restoreTabMessages(tabData);
+        } else {
+            // Create and restore other tabs
+            restoreTab(tabData);
+        }
+    }
+
+    // Switch to the active tab
+    if (workspace.activeTabId !== undefined) {
+        switchToTab(workspace.activeTabId);
+    }
+}
+
+function restoreTab(tabData) {
+    // Create tab element
+    const tab = document.createElement('div');
+    tab.className = 'tab';
+    tab.dataset.tabId = tabData.id;
+    tab.innerHTML = `
+        <span class="tab-title">${tabData.title || notebookTitles[tabData.type] || 'TAB'}</span>
+        <span class="tab-status" style="display: none;"><span></span><span></span><span></span></span>
+        <span class="tab-close">×</span>
+    `;
+
+    // Insert into dynamic tabs container
+    const dynamicTabs = document.getElementById('dynamicTabs');
+    dynamicTabs.appendChild(tab);
+
+    // Create content element
+    const content = document.createElement('div');
+    content.className = 'tab-content';
+    content.dataset.contentId = tabData.id;
+    content.innerHTML = createNotebookContent(tabData.type, tabData.id);
+    document.querySelector('.content-area').appendChild(content);
+
+    // Add event listeners for the new content
+    const input = content.querySelector('textarea');
+    const sendBtn = content.querySelector('.input-container button');
+
+    if (input && sendBtn) {
+        sendBtn.addEventListener('click', () => sendMessage(tabData.id));
+
+        input.addEventListener('input', () => {
+            input.style.height = 'auto';
+            input.style.height = Math.min(input.scrollHeight, 200) + 'px';
+        });
+
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage(tabData.id);
+            }
+        });
+    }
+
+    // Restore messages
+    restoreTabMessages(tabData);
+
+    // If this is a code notebook, start the sandbox proactively
+    if (tabData.type === 'code') {
+        startSandbox(tabData.id);
+    }
+}
+
+function restoreTabMessages(tabData) {
+    const content = document.querySelector(`[data-content-id="${tabData.id}"]`);
+    if (!content) return;
+
+    const chatContainer = content.querySelector('.chat-container');
+    if (!chatContainer) return;
+
+    // Remove welcome message if restoring messages
+    if (tabData.messages && tabData.messages.length > 0) {
+        const welcomeMsg = chatContainer.querySelector('.welcome-message');
+        if (welcomeMsg) {
+            welcomeMsg.remove();
+        }
+    }
+
+    // Restore each message - messages are now flat, each with its own type
+    for (const msg of (tabData.messages || [])) {
+        if (msg.role === 'user') {
+            const userMsg = document.createElement('div');
+            userMsg.className = 'message user';
+            userMsg.textContent = msg.content;
+            chatContainer.appendChild(userMsg);
+        } else if (msg.role === 'assistant') {
+            // New flat structure: each message has a type field
+            switch (msg.type) {
+                case 'text':
+                    const assistantMsg = document.createElement('div');
+                    assistantMsg.className = 'message assistant';
+                    const textDiv = document.createElement('div');
+                    textDiv.className = 'assistant-content';
+                    textDiv.innerHTML = msg.html || parseMarkdown(msg.content || '');
+                    assistantMsg.appendChild(textDiv);
+                    chatContainer.appendChild(assistantMsg);
+                    break;
+
+                case 'action-widget':
+                    const widget = renderActionWidget(msg);
+                    chatContainer.appendChild(widget);
+                    break;
+
+                case 'code-cell':
+                    const codeCell = renderCodeCell(msg);
+                    chatContainer.appendChild(codeCell);
+                    break;
+
+                case 'result-preview':
+                    const preview = renderResultPreview(msg);
+                    chatContainer.appendChild(preview);
+                    break;
+
+                case 'research-report':
+                    const report = renderResearchReport(msg);
+                    chatContainer.appendChild(report);
+                    break;
+
+                case 'research-container':
+                    const researchWidget = renderResearchContainer(msg);
+                    chatContainer.appendChild(researchWidget);
+                    break;
+
+                default:
+                    // Legacy fallback: messages without type or with parts array
+                    if (msg.parts && msg.parts.length > 0) {
+                        // Old format with parts array
+                        for (const part of msg.parts) {
+                            switch (part.type) {
+                                case 'text':
+                                    const oldTextDiv = document.createElement('div');
+                                    oldTextDiv.className = 'message assistant';
+                                    oldTextDiv.innerHTML = `<div class="assistant-content">${part.html || parseMarkdown(part.content || '')}</div>`;
+                                    chatContainer.appendChild(oldTextDiv);
+                                    break;
+                                case 'action-widget':
+                                    chatContainer.appendChild(renderActionWidget(part));
+                                    break;
+                                case 'code-cell':
+                                    chatContainer.appendChild(renderCodeCell(part));
+                                    break;
+                                case 'result-preview':
+                                    chatContainer.appendChild(renderResultPreview(part));
+                                    break;
+                                case 'research-report':
+                                    chatContainer.appendChild(renderResearchReport(part));
+                                    break;
+                            }
+                        }
+                    } else if (msg.contentHtml) {
+                        const legacyMsg = document.createElement('div');
+                        legacyMsg.className = 'message assistant';
+                        legacyMsg.innerHTML = msg.contentHtml;
+                        chatContainer.appendChild(legacyMsg);
+                    } else if (msg.content) {
+                        const contentMsg = document.createElement('div');
+                        contentMsg.className = 'message assistant';
+                        contentMsg.innerHTML = `<div class="assistant-content">${parseMarkdown(msg.content)}</div>`;
+                        chatContainer.appendChild(contentMsg);
+                    }
+                    break;
+            }
+        }
+    }
+}
+
+// Helper functions to render saved message parts
+
+function renderActionWidget(data) {
+    const widget = document.createElement('div');
+    widget.className = 'action-widget';
+    if (data.targetTabId) {
+        widget.dataset.targetTabId = data.targetTabId;
+    }
+
+    const indicatorHtml = data.isDone
+        ? '<div class="done-indicator"></div>'
+        : '<div class="orbit-indicator"><span></span><span></span><span></span></div>';
+
+    let bodyHtml = `
+        <div class="section-label">QUERY</div>
+        <div class="section-content">${escapeHtml(data.query || '')}</div>
+    `;
+
+    // Add result section if present
+    if (data.resultHtml || data.result) {
+        bodyHtml += `
+            <div class="action-widget-result-section">
+                <div class="section-label" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #e0e0e0;">RESULT</div>
+                <div class="section-content">${data.resultHtml || escapeHtml(data.result || '')}</div>
+            </div>
+        `;
+    }
+
+    widget.innerHTML = `
+        <div class="action-widget-clickable">
+            <div class="action-widget-header">
+                <span class="action-widget-type">TASK: ${(data.actionType || '').toUpperCase()}</span>
+                <div class="action-widget-bar-right">
+                    ${indicatorHtml}
+                </div>
+            </div>
+        </div>
+        <div class="action-widget-body">
+            ${bodyHtml}
+        </div>
+    `;
+
+    // Make clickable if we have a target tab
+    if (data.targetTabId) {
+        const clickableArea = widget.querySelector('.action-widget-clickable');
+        clickableArea.addEventListener('click', () => {
+            const tabId = parseInt(data.targetTabId);
+            if (!isNaN(tabId)) {
+                // Check if the tab still exists
+                const tab = document.querySelector(`[data-tab-id="${tabId}"]`);
+                if (tab) {
+                    // Tab exists, just switch to it
+                    switchToTab(tabId);
+                } else {
+                    // Tab was closed, recreate it
+                    const notebookType = data.actionType?.toLowerCase();
+                    if (notebookType) {
+                        createNotebookTab(notebookType, data.query, true);
+                    }
+                }
+            }
+        });
+    }
+
+    return widget;
+}
+
+function renderCodeCell(data) {
+    const cell = document.createElement('div');
+    cell.className = 'code-cell';
+
+    let outputHtml = '';
+    if (data.outputHtml || data.output) {
+        const errorClass = data.isError ? ' error' : '';
+        outputHtml = `<div class="code-cell-output${errorClass}">${data.outputHtml || escapeHtml(data.output)}</div>`;
+    }
+
+    // Build images HTML
+    let imagesHtml = '';
+    if (data.images && data.images.length > 0) {
+        for (const img of data.images) {
+            let labelHtml = '';
+            if (img.name) {
+                labelHtml = `<div class="figure-label">${escapeHtml(img.name)}</div>`;
+            }
+            imagesHtml += `<div class="code-cell-image">${labelHtml}<img src="${img.src}"></div>`;
+        }
+    }
+
+    cell.innerHTML = `
+        <div class="code-cell-label">Code</div>
+        <div class="code-cell-code">
+            <pre><code class="language-python">${escapeHtml(data.code || '')}</code></pre>
+        </div>
+        ${outputHtml}
+        ${imagesHtml}
+    `;
+
+    return cell;
+}
+
+function renderResultPreview(data) {
+    const preview = document.createElement('div');
+    preview.className = 'result-preview';
+
+    preview.innerHTML = `
+        <div class="result-preview-label">Result</div>
+        <div class="result-preview-content">${data.html || escapeHtml(data.content || '')}</div>
+    `;
+
+    return preview;
+}
+
+function renderResearchReport(data) {
+    const report = document.createElement('div');
+    report.className = 'research-report';
+
+    report.innerHTML = `
+        <div class="report-header">Result</div>
+        <div class="report-content">${data.html || parseMarkdown(data.content || '')}</div>
+    `;
+
+    return report;
+}
+
+function renderResearchContainer(data) {
+    const container = document.createElement('div');
+    container.className = 'research-container message assistant';
+
+    container.innerHTML = `
+        <div class="research-header">
+            <span class="research-header-title">RESEARCH</span>
+        </div>
+        <div class="research-body">${data.html || ''}</div>
+    `;
+
+    return container;
+}
+
+function serializeWorkspace() {
+    const workspace = {
+        version: 1,
+        tabCounter: tabCounter,
+        activeTabId: activeTabId,
+        notebookCounters: notebookCounters,
+        tabs: []
+    };
+
+    // Serialize command center (tab 0)
+    workspace.tabs.push(serializeTab(0, 'command-center'));
+
+    // Serialize all other tabs
+    const tabElements = document.querySelectorAll('#dynamicTabs .tab');
+    for (const tabEl of tabElements) {
+        const tabId = parseInt(tabEl.dataset.tabId);
+        const content = document.querySelector(`[data-content-id="${tabId}"]`);
+        if (content) {
+            const chatContainer = content.querySelector('.chat-container');
+            const notebookType = chatContainer?.dataset.notebookType || 'chat';
+            workspace.tabs.push(serializeTab(tabId, notebookType));
+        }
+    }
+
+    return workspace;
+}
+
+function serializeTab(tabId, type) {
+    const tabEl = document.querySelector(`[data-tab-id="${tabId}"]`);
+    const content = document.querySelector(`[data-content-id="${tabId}"]`);
+
+    const tabData = {
+        id: tabId,
+        type: type,
+        title: tabEl?.querySelector('.tab-title')?.textContent || notebookTitles[type] || 'TAB',
+        messages: []
+    };
+
+    if (!content) return tabData;
+
+    const chatContainer = content.querySelector('.chat-container');
+    if (!chatContainer) return tabData;
+
+    // Iterate over ALL direct children of chatContainer in order
+    // Elements can be: .message.user, .message.assistant, .action-widget, .code-cell, .research-report, .system-message, .welcome-message
+    for (const child of chatContainer.children) {
+        // Skip welcome message and system messages
+        if (child.classList.contains('welcome-message') || child.classList.contains('system-message')) {
+            continue;
+        }
+
+        // User message
+        if (child.classList.contains('message') && child.classList.contains('user')) {
+            tabData.messages.push({
+                role: 'user',
+                content: child.textContent.trim()
+            });
+            continue;
+        }
+
+        // Research container (the search tree widget) - check BEFORE generic assistant message
+        // because research-container also has .message.assistant classes
+        if (child.classList.contains('research-container')) {
+            const bodyEl = child.querySelector('.research-body');
+            tabData.messages.push({
+                role: 'assistant',
+                type: 'research-container',
+                html: bodyEl?.innerHTML || ''
+            });
+            continue;
+        }
+
+        // Assistant message (with .assistant-content inside)
+        if (child.classList.contains('message') && child.classList.contains('assistant')) {
+            const assistantContent = child.querySelector('.assistant-content');
+            if (assistantContent) {
+                tabData.messages.push({
+                    role: 'assistant',
+                    type: 'text',
+                    content: assistantContent.textContent.trim(),
+                    html: assistantContent.innerHTML
+                });
+            } else {
+                // Fallback to raw HTML
+                tabData.messages.push({
+                    role: 'assistant',
+                    type: 'text',
+                    html: child.innerHTML
+                });
+            }
+            continue;
+        }
+
+        // Action widget (appended directly to chatContainer)
+        if (child.classList.contains('action-widget')) {
+            const widgetData = {
+                role: 'assistant',
+                type: 'action-widget',
+                targetTabId: child.dataset.targetTabId,
+                actionType: child.querySelector('.action-widget-type')?.textContent?.replace('TASK: ', '') || '',
+                query: child.querySelector('.action-widget-body .section-content')?.textContent?.trim() || '',
+                isDone: !!child.querySelector('.done-indicator'),
+                result: null,
+                resultHtml: null
+            };
+
+            // Extract result if present
+            const resultSection = child.querySelector('.action-widget-result-section');
+            if (resultSection) {
+                const resultContent = resultSection.querySelector('.section-content');
+                if (resultContent) {
+                    widgetData.result = resultContent.textContent.trim();
+                    widgetData.resultHtml = resultContent.innerHTML;
+                }
+            }
+
+            tabData.messages.push(widgetData);
+            continue;
+        }
+
+        // Code cell (appended directly to chatContainer)
+        if (child.classList.contains('code-cell')) {
+            const codeEl = child.querySelector('pre code');
+            const outputEl = child.querySelector('.code-cell-output');
+
+            // Collect images from the code cell
+            const images = [];
+            const imageEls = child.querySelectorAll('.code-cell-image');
+            for (const imgDiv of imageEls) {
+                const imgEl = imgDiv.querySelector('img');
+                const labelEl = imgDiv.querySelector('.figure-label');
+                if (imgEl) {
+                    images.push({
+                        src: imgEl.src,  // data URL with base64
+                        name: labelEl?.textContent || ''
+                    });
+                }
+            }
+
+            tabData.messages.push({
+                role: 'assistant',
+                type: 'code-cell',
+                code: codeEl?.textContent || '',
+                output: outputEl?.textContent || '',
+                outputHtml: outputEl?.innerHTML || '',
+                isError: outputEl?.classList.contains('error') || false,
+                images: images
+            });
+            continue;
+        }
+
+        // Research report (appended directly to chatContainer)
+        if (child.classList.contains('research-report')) {
+            const contentEl = child.querySelector('.report-content');
+            tabData.messages.push({
+                role: 'assistant',
+                type: 'research-report',
+                content: contentEl?.textContent || '',
+                html: contentEl?.innerHTML || ''
+            });
+            continue;
+        }
+
+        // Result preview
+        if (child.classList.contains('result-preview')) {
+            const contentEl = child.querySelector('.result-preview-content');
+            tabData.messages.push({
+                role: 'assistant',
+                type: 'result-preview',
+                content: contentEl?.textContent || '',
+                html: contentEl?.innerHTML || ''
+            });
+            continue;
+        }
+    }
+
+    return tabData;
+}
+
+function saveWorkspaceDebounced() {
+    // Clear any pending save
+    if (saveWorkspaceTimer) {
+        clearTimeout(saveWorkspaceTimer);
+    }
+
+    // Schedule save in 500ms
+    saveWorkspaceTimer = setTimeout(async () => {
+        try {
+            const workspace = serializeWorkspace();
+            const response = await fetch('http://localhost:8765/api/workspace', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(workspace)
+            });
+            if (response.ok) {
+                console.log('Workspace saved');
+            }
+        } catch (e) {
+            console.error('Failed to save workspace:', e);
+        }
+    }, 500);
+}
+
+// ============================================
 // Settings management
+// ============================================
+
 async function loadSettings() {
     // Try to load from backend API (file-based) first
     try {
-        const response = await fetch('http://localhost:8000/api/settings');
+        const response = await fetch('http://localhost:8765/api/settings');
         if (response.ok) {
             const fileSettings = await response.json();
             console.log('Settings loaded from file:', fileSettings);
@@ -1284,7 +1846,7 @@ async function saveSettings() {
 
     // Save to backend API (file-based) first
     try {
-        const response = await fetch('http://localhost:8000/api/settings', {
+        const response = await fetch('http://localhost:8765/api/settings', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(settings)
@@ -1396,7 +1958,7 @@ function getSettings() {
 // Sandbox management for code notebooks
 async function startSandbox(tabId) {
     const currentSettings = getSettings();
-    const backendEndpoint = 'http://localhost:8000/api';
+    const backendEndpoint = 'http://localhost:8765/api';
 
     if (!currentSettings.e2bKey) {
         console.log('No E2B key configured, skipping sandbox start');
@@ -1451,7 +2013,7 @@ async function startSandbox(tabId) {
 }
 
 async function stopSandbox(tabId) {
-    const backendEndpoint = 'http://localhost:8000/api';
+    const backendEndpoint = 'http://localhost:8765/api';
 
     try {
         await fetch(`${backendEndpoint}/sandbox/stop`, {
@@ -1566,7 +2128,7 @@ async function loadDebugMessages() {
         const activeTab = document.querySelector('.tab.active');
         const tabId = activeTab ? activeTab.dataset.tabId : '0';
 
-        const response = await fetch(`http://localhost:8000/api/debug/messages/${tabId}`);
+        const response = await fetch(`http://localhost:8765/api/debug/messages/${tabId}`);
 
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);

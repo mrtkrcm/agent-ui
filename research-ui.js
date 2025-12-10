@@ -6,17 +6,33 @@ let queryData = {};  // query_index -> {sources: [], stats: {}}
 let showIrrelevant = false;  // Toggle state
 
 function getOrCreateResearchContainer(chatContainer) {
-    if (!researchContainer || !chatContainer.contains(researchContainer)) {
-        researchContainer = document.createElement('div');
-        researchContainer.className = 'research-container message assistant';
-        researchContainer.innerHTML = `
-            <div class="research-body">
-                <div class="research-queries-section"></div>
-                <div class="research-reasoning-section"></div>
-            </div>
-        `;
-        chatContainer.appendChild(researchContainer);
+    // Check if container exists and is in the DOM
+    if (researchContainer && chatContainer.contains(researchContainer)) {
+        return researchContainer;
     }
+
+    // Create new container
+    researchContainer = document.createElement('div');
+    researchContainer.className = 'research-container message assistant';
+    researchContainer.innerHTML = `
+        <div class="research-header">
+            <span class="research-header-title">RESEARCH</span>
+        </div>
+        <div class="research-body">
+            <div class="queries-section-header">
+                <span class="queries-title">Search queries:</span>
+                <label class="toggle-irrelevant-label">
+                    <input type="checkbox" id="toggle-irrelevant-checkbox" onchange="toggleIrrelevantSources()">
+                    <span>Show irrelevant</span>
+                </label>
+            </div>
+            <div class="queries-tree-container"></div>
+            <div class="research-reasoning-section"></div>
+        </div>
+    `;
+    chatContainer.appendChild(researchContainer);
+
+    console.log('Created research container with header:', researchContainer.querySelector('.research-header'));
     return researchContainer;
 }
 
@@ -38,19 +54,16 @@ function createQueriesMessage(chatContainer, queries, iteration) {
     });
 
     const container = getOrCreateResearchContainer(chatContainer);
-    const queriesSection = container.querySelector('.research-queries-section');
+    const treeContainer = container.querySelector('.queries-tree-container');
+    const checkbox = container.querySelector('#toggle-irrelevant-checkbox');
 
-    // Create query sections with tree structure
-    let html = `
-        <div class="queries-header">
-            <div class="queries-title">Search queries:</div>
-            <label class="toggle-irrelevant-label">
-                <input type="checkbox" id="toggle-irrelevant-checkbox" onchange="toggleIrrelevantSources()" ${showIrrelevant ? 'checked' : ''}>
-                <span>Show irrelevant</span>
-            </label>
-        </div>
-    `;
-    html += '<div class="queries-tree-container">';
+    // Update checkbox state
+    if (checkbox) {
+        checkbox.checked = showIrrelevant;
+    }
+
+    // Create tree structure
+    let html = '';
     queries.forEach((query, idx) => {
         const isLast = idx === queries.length - 1;
         html += `
@@ -63,9 +76,8 @@ function createQueriesMessage(chatContainer, queries, iteration) {
             </div>
         `;
     });
-    html += '</div>';
 
-    queriesSection.innerHTML = html;
+    treeContainer.innerHTML = html;
 }
 
 function createSourceMessage(chatContainer, data) {
