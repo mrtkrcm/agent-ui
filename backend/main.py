@@ -798,6 +798,40 @@ async def health():
     return {"status": "healthy"}
 
 
+# Settings file path (relative to backend directory)
+SETTINGS_FILE = os.path.join(os.path.dirname(__file__), "..", "settings.json")
+
+
+@app.get("/api/settings")
+async def get_settings():
+    """Read settings from settings.json file"""
+    try:
+        if os.path.exists(SETTINGS_FILE):
+            with open(SETTINGS_FILE, "r") as f:
+                settings = json.load(f)
+            return settings
+        else:
+            # Return default settings if file doesn't exist
+            return {
+                "endpoint": "https://api.openai.com/v1",
+                "token": "",
+                "model": "gpt-4"
+            }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to read settings: {str(e)}")
+
+
+@app.post("/api/settings")
+async def save_settings(settings: dict):
+    """Save settings to settings.json file"""
+    try:
+        with open(SETTINGS_FILE, "w") as f:
+            json.dump(settings, f, indent=2)
+        return {"success": True}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to save settings: {str(e)}")
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8000)

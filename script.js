@@ -38,18 +38,19 @@ const notebookTitles = {
 };
 
 // Initialize
-document.addEventListener('DOMContentLoaded', () => {
-    loadSettings();
+document.addEventListener('DOMContentLoaded', async () => {
+    await loadSettings();
     applyTheme(settings.themeColor || 'forest');
     initializeEventListeners();
 });
 
 function initializeEventListeners() {
-    // Constrain text selection to message-content only
+    // Constrain text selection to assistant-content only (user messages are plain text)
     document.addEventListener('selectstart', (e) => {
         const target = e.target;
-        const messageContent = target.closest('.message-content');
-        if (!messageContent && target.closest('.message')) {
+        const isUserMessage = target.closest('.message.user');
+        const assistantContent = target.closest('.assistant-content');
+        if (!isUserMessage && !assistantContent && target.closest('.message')) {
             e.preventDefault();
         }
     });
@@ -68,8 +69,19 @@ function initializeEventListeners() {
     const sendCommand = document.getElementById('sendCommand');
     if (commandInput && sendCommand) {
         sendCommand.addEventListener('click', () => sendMessage(0));
-        commandInput.addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') sendMessage(0);
+
+        // Auto-resize textarea
+        commandInput.addEventListener('input', () => {
+            commandInput.style.height = 'auto';
+            commandInput.style.height = Math.min(commandInput.scrollHeight, 200) + 'px';
+        });
+
+        // Enter to send, Shift+Enter for newline
+        commandInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage(0);
+            }
         });
     }
 
@@ -181,7 +193,7 @@ function createNotebookTab(type, initialMessage = null, autoSwitch = true) {
     tab.dataset.tabId = tabId;
     tab.innerHTML = `
         <span class="tab-title">${title}</span>
-        <span class="tab-status" style="display: none;"></span>
+        <span class="tab-status" style="display: none;"><span></span><span></span><span></span></span>
         <span class="tab-close">×</span>
     `;
 
@@ -204,13 +216,24 @@ function createNotebookTab(type, initialMessage = null, autoSwitch = true) {
 
     // Add event listeners for the new content
     if (type !== 'command-center') {
-        const input = content.querySelector('input');
+        const input = content.querySelector('textarea');
         const sendBtn = content.querySelector('.input-container button');
 
         if (input && sendBtn) {
             sendBtn.addEventListener('click', () => sendMessage(tabId));
-            input.addEventListener('keypress', (e) => {
-                if (e.key === 'Enter') sendMessage(tabId);
+
+            // Auto-resize textarea
+            input.addEventListener('input', () => {
+                input.style.height = 'auto';
+                input.style.height = Math.min(input.scrollHeight, 200) + 'px';
+            });
+
+            // Enter to send, Shift+Enter for newline
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    sendMessage(tabId);
+                }
             });
         }
 
@@ -268,7 +291,7 @@ function createNotebookContent(type, tabId) {
             </div>
             <div class="input-area">
                 <div class="input-container">
-                    <input type="text" placeholder="${placeholders[type]}" id="input-${uniqueId}">
+                    <textarea placeholder="${placeholders[type]}" id="input-${uniqueId}" rows="1"></textarea>
                     <button>SEND</button>
                 </div>
             </div>
@@ -329,7 +352,8 @@ async function sendMessage(tabId) {
     const content = document.querySelector(`[data-content-id="${tabId}"]`);
     if (!content) return;
 
-    const input = content.querySelector('input[type="text"]');
+    // Support both textarea and input
+    const input = content.querySelector('textarea') || content.querySelector('input[type="text"]');
     const chatContainer = content.querySelector('.chat-container');
 
     if (!input || !chatContainer) return;
@@ -347,10 +371,7 @@ async function sendMessage(tabId) {
     // Add user message
     const userMsg = document.createElement('div');
     userMsg.className = 'message user';
-    userMsg.innerHTML = `
-        <div class="message-label">USER</div>
-        <div class="message-content">${escapeHtml(message.trim())}</div>
-    `;
+    userMsg.textContent = message.trim();
     chatContainer.appendChild(userMsg);
 
     // Generate a title for the notebook if this is the first message and not command center
@@ -360,6 +381,7 @@ async function sendMessage(tabId) {
 
     // Clear input and disable it during processing
     input.value = '';
+    input.style.height = 'auto'; // Reset textarea height
     input.disabled = true;
 
     // Set tab to generating state
@@ -451,38 +473,41 @@ function getConversationHistory(chatContainer) {
     const messageElements = chatContainer.querySelectorAll('.message');
 
     messageElements.forEach(msg => {
-        const label = msg.querySelector('.message-label')?.textContent.toLowerCase();
-        const content = msg.querySelector('.message-content')?.textContent;
-
-        if (label && content) {
-            if (label === 'user') {
+        if (msg.classList.contains('user')) {
+            // User messages have text directly in the element
+            const content = msg.textContent.trim();
+            if (content) {
                 messages.push({ role: 'user', content: content });
-            } else if (label === 'assistant') {
-                // Check if this message has a tool call
-                const toolCallData = msg.getAttribute('data-tool-call');
-                if (toolCallData) {
-                    // This is a tool call message - add it in the proper format
-                    const toolCall = JSON.parse(toolCallData);
-                    messages.push({
-                        role: 'assistant',
-                        content: '',
-                        tool_calls: [{
-                            id: 'tool_' + Date.now(),
-                            type: 'function',
-                            function: {
-                                name: `launch_${toolCall.notebook_type}_notebook`,
-                                arguments: JSON.stringify({
-                                    task: toolCall.message,
-                                    topic: toolCall.message,
-                                    message: toolCall.message
-                                })
-                            }
-                        }]
-                    });
-                } else if (content.trim() && !content.includes('msg-') && !content.includes('→ Launched')) {
-                    // Regular assistant message (exclude launch notifications)
-                    messages.push({ role: 'assistant', content: content });
-                }
+            }
+        } else if (msg.classList.contains('assistant')) {
+            // Assistant messages use .assistant-content
+            const contentEl = msg.querySelector('.assistant-content');
+            const content = contentEl?.textContent.trim();
+
+            // Check if this message has a tool call
+            const toolCallData = msg.getAttribute('data-tool-call');
+            if (toolCallData) {
+                // This is a tool call message - add it in the proper format
+                const toolCall = JSON.parse(toolCallData);
+                messages.push({
+                    role: 'assistant',
+                    content: '',
+                    tool_calls: [{
+                        id: 'tool_' + Date.now(),
+                        type: 'function',
+                        function: {
+                            name: `launch_${toolCall.notebook_type}_notebook`,
+                            arguments: JSON.stringify({
+                                task: toolCall.message,
+                                topic: toolCall.message,
+                                message: toolCall.message
+                            })
+                        }
+                    }]
+                });
+            } else if (content && !content.includes('msg-') && !content.includes('→ Launched')) {
+                // Regular assistant message (exclude launch notifications)
+                messages.push({ role: 'assistant', content: content });
             }
         }
     });
@@ -698,9 +723,9 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                                     currentMessageEl.remove();
                                 } else if (currentMessageEl) {
                                     // Clear and replace the entire message content
-                                    const messageContent = currentMessageEl.querySelector('.message-content');
-                                    if (messageContent) {
-                                        messageContent.innerHTML = parseMarkdown(cleanedResponse);
+                                    const assistantContent = currentMessageEl.querySelector('.assistant-content');
+                                    if (assistantContent) {
+                                        assistantContent.innerHTML = parseMarkdown(cleanedResponse);
                                     }
                                 }
 
@@ -722,10 +747,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                     } else if (data.type === 'error') {
                         const errorDiv = document.createElement('div');
                         errorDiv.className = 'message assistant';
-                        errorDiv.innerHTML = `
-                            <div class="message-label">ERROR</div>
-                            <div class="message-content" style="color: #c62828;">${escapeHtml(data.content)}</div>
-                        `;
+                        errorDiv.innerHTML = `<div class="assistant-content" style="color: #c62828;">Error: ${escapeHtml(data.content)}</div>`;
                         chatContainer.appendChild(errorDiv);
                         chatContainer.scrollTop = chatContainer.scrollHeight;
                     }
@@ -735,10 +757,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
     } catch (error) {
         const errorDiv = document.createElement('div');
         errorDiv.className = 'message assistant';
-        errorDiv.innerHTML = `
-            <div class="message-label">ERROR</div>
-            <div class="message-content" style="color: #c62828;">Connection error: ${escapeHtml(error.message)}</div>
-        `;
+        errorDiv.innerHTML = `<div class="assistant-content" style="color: #c62828;">Connection error: ${escapeHtml(error.message)}</div>`;
         chatContainer.appendChild(errorDiv);
         if (tabId) {
             setTabGenerating(tabId, false);
@@ -749,16 +768,13 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
 function createAssistantMessage(chatContainer) {
     const msg = document.createElement('div');
     msg.className = 'message assistant';
-    msg.innerHTML = `
-        <div class="message-label">ASSISTANT</div>
-        <div class="message-content"></div>
-    `;
+    msg.innerHTML = '<div class="assistant-content"></div>';
     chatContainer.appendChild(msg);
     return msg;
 }
 
 function appendToMessage(messageEl, content) {
-    const contentEl = messageEl.querySelector('.message-content');
+    const contentEl = messageEl.querySelector('.assistant-content');
     if (contentEl) {
         contentEl.innerHTML = content;
     }
@@ -840,20 +856,26 @@ function updateLastCodeCell(chatContainer, output, isError, images) {
 
 function showActionWidget(chatContainer, action, message, targetTabId) {
     const widget = document.createElement('div');
-    widget.className = 'action-widget running';  // Add 'running' class for animation
+    widget.className = 'action-widget';
     widget.dataset.targetTabId = targetTabId;
     widget.innerHTML = `
-        <div class="action-widget-clickable" style="cursor: pointer;">
+        <div class="action-widget-clickable">
             <div class="action-widget-header">
-                <span class="action-widget-icon">→</span>
-                <span class="action-widget-text">Opening ${action.toUpperCase()} notebook</span>
-                <span class="action-widget-type">${action}</span>
+                <span class="action-widget-type">TASK: ${action.toUpperCase()}</span>
+                <div class="action-widget-bar-right">
+                    <div class="orbit-indicator">
+                        <span></span><span></span><span></span>
+                    </div>
+                </div>
             </div>
-            <div class="action-widget-message">${escapeHtml(message)}</div>
+        </div>
+        <div class="action-widget-body">
+            <div class="section-label">QUERY</div>
+            <div class="section-content">${escapeHtml(message)}</div>
         </div>
     `;
 
-    // Make header and message clickable to jump to the notebook
+    // Make header clickable to jump to the notebook
     const clickableArea = widget.querySelector('.action-widget-clickable');
 
     const clickHandler = () => {
@@ -873,13 +895,12 @@ async function updateActionWidgetWithResult(tabId, resultContent, figures) {
     const widget = actionWidgets[tabId];
     if (!widget) return;
 
-    // Remove running animation and update status text
-    widget.classList.remove('running');
-
-    const statusText = widget.querySelector('.action-widget-text');
-    if (statusText) {
-        // Remove trailing dots and change text
-        statusText.textContent = statusText.textContent.replace('Opening', 'Completed').replace(/\.+$/, '');
+    // Replace orbiting dots with checkmark
+    const orbitIndicator = widget.querySelector('.orbit-indicator');
+    if (orbitIndicator) {
+        const doneIndicator = document.createElement('div');
+        doneIndicator.className = 'done-indicator';
+        orbitIndicator.replaceWith(doneIndicator);
     }
 
     // Send result back to backend to update conversation history
@@ -939,14 +960,17 @@ async function updateActionWidgetWithResult(tabId, resultContent, figures) {
         html = html.replace(new RegExp(placeholderId, 'g'), imageHtml);
     }
 
-    // Add result section with header
-    const resultDiv = document.createElement('div');
-    resultDiv.className = 'action-widget-result';
-    resultDiv.innerHTML = `
-        <div class="action-widget-result-header">RESULT</div>
-        ${html}
-    `;
-    widget.appendChild(resultDiv);
+    // Add result section inside the body
+    const body = widget.querySelector('.action-widget-body');
+    if (body) {
+        const resultSection = document.createElement('div');
+        resultSection.className = 'action-widget-result-section';
+        resultSection.innerHTML = `
+            <div class="section-label" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #e0e0e0;">RESULT</div>
+            <div class="section-content">${html}</div>
+        `;
+        body.appendChild(resultSection);
+    }
 }
 
 function handleActionToken(action, message, callback) {
@@ -1154,15 +1178,32 @@ function parseMarkdown(text) {
 }
 
 // Settings management
-function loadSettings() {
-    // Try to load from localStorage first
+async function loadSettings() {
+    // Try to load from backend API (file-based) first
+    try {
+        const response = await fetch('http://localhost:8000/api/settings');
+        if (response.ok) {
+            const fileSettings = await response.json();
+            console.log('Settings loaded from file:', fileSettings);
+            settings = { ...settings, ...fileSettings };
+            return;
+        }
+    } catch (e) {
+        console.log('Could not load settings from backend, falling back to localStorage');
+    }
+
+    // Fallback to localStorage if backend is unavailable
     const savedSettings = localStorage.getItem('productive_settings');
+    console.log('Loading settings from localStorage:', savedSettings ? 'found' : 'not found');
     if (savedSettings) {
         try {
             settings = JSON.parse(savedSettings);
+            console.log('Settings loaded from localStorage:', settings);
         } catch (e) {
             console.error('Failed to parse settings:', e);
         }
+    } else {
+        console.log('Using default settings:', settings);
     }
 }
 
@@ -1204,7 +1245,7 @@ function openSettings() {
     status.textContent = '';
 }
 
-function saveSettings() {
+async function saveSettings() {
     // Get values from form
     const endpoint = document.getElementById('setting-endpoint').value.trim();
     const token = document.getElementById('setting-token').value.trim();
@@ -1251,8 +1292,23 @@ function saveSettings() {
         chat: modelChat
     };
 
-    // Save to localStorage
-    localStorage.setItem('productive_settings', JSON.stringify(settings));
+    // Save to backend API (file-based) first
+    try {
+        const response = await fetch('http://localhost:8000/api/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(settings)
+        });
+        if (response.ok) {
+            console.log('Settings saved to file:', settings);
+        } else {
+            console.error('Failed to save settings to file, falling back to localStorage');
+            localStorage.setItem('productive_settings', JSON.stringify(settings));
+        }
+    } catch (e) {
+        console.error('Could not save settings to backend, falling back to localStorage:', e);
+        localStorage.setItem('productive_settings', JSON.stringify(settings));
+    }
 
     // Apply theme
     applyTheme(themeColor);
@@ -1260,9 +1316,14 @@ function saveSettings() {
     // Show success message
     showSettingsStatus('Settings saved successfully', 'success');
 
-    // Go back to command center after a short delay
+    // Close settings panel and go back to command center after a short delay
     setTimeout(() => {
-        switchToTab(0);
+        const settingsPanel = document.getElementById('settingsPanel');
+        const settingsBtn = document.getElementById('settingsBtn');
+        const appContainer = document.querySelector('.app-container');
+        if (settingsPanel) settingsPanel.classList.remove('active');
+        if (settingsBtn) settingsBtn.classList.remove('active');
+        if (appContainer) appContainer.classList.remove('panel-open');
     }, 1000);
 }
 
@@ -1379,8 +1440,8 @@ async function startSandbox(tabId) {
             const statusMsg = chatContainer.querySelector('.system-message');
             if (statusMsg) {
                 if (result.success) {
-                    statusMsg.innerHTML = '<em>✓ Sandbox ready</em>';
-                    statusMsg.style.color = 'var(--theme-accent)';
+                    // Sandbox is ready - hide the message
+                    statusMsg.remove();
                 } else {
                     statusMsg.innerHTML = `<em>⚠ Sandbox error: ${result.error}</em>`;
                     statusMsg.style.color = '#c62828';
