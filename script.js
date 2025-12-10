@@ -45,16 +45,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 function initializeEventListeners() {
-    // Constrain text selection to assistant-content only (user messages are plain text)
-    document.addEventListener('selectstart', (e) => {
-        const target = e.target;
-        const isUserMessage = target.closest('.message.user');
-        const assistantContent = target.closest('.assistant-content');
-        if (!isUserMessage && !assistantContent && target.closest('.message')) {
-            e.preventDefault();
-        }
-    });
-
     // Launcher buttons in command center
     document.querySelectorAll('.launcher-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {

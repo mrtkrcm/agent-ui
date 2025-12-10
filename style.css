@@ -21,15 +21,6 @@ body {
     overflow: hidden;
 }
 
-/* Global selection override - disable everywhere by default */
-*::selection {
-    background: transparent;
-}
-
-*::-moz-selection {
-    background: transparent;
-}
-
 .app-container {
     display: flex;
     flex-direction: column;
@@ -569,29 +560,6 @@ body {
     background: #f9f9f9;
 }
 
-
-.message-content::selection {
-    background: rgba(var(--theme-accent-rgb), 0.2) !important;
-}
-
-.message-content::-moz-selection {
-    background: rgba(var(--theme-accent-rgb), 0.2) !important;
-}
-
-.message-content *::selection {
-    background: rgba(var(--theme-accent-rgb), 0.2) !important;
-}
-
-.message-content *::-moz-selection {
-    background: rgba(var(--theme-accent-rgb), 0.2) !important;
-}
-
-.message-content * {
-    user-select: text;
-    -webkit-user-select: text;
-    -moz-user-select: text;
-    -ms-user-select: text;
-}
 
 .message-content ul,
 .message-content ol {
