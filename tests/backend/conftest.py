@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 # Add backend directory to path for imports
-backend_dir = Path(__file__).parent.parent
+backend_dir = Path(__file__).parent.parent.parent / "backend"
 sys.path.insert(0, str(backend_dir))
 
 from fastapi.testclient import TestClient

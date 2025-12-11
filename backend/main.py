@@ -806,8 +806,14 @@ async def health():
 
 
 # File paths (relative to project root)
+# These can be overridden via command-line arguments
 SETTINGS_FILE = os.path.join(PROJECT_ROOT, "settings.json")
 WORKSPACE_FILE = os.path.join(PROJECT_ROOT, "workspace.json")
+
+def set_workspace_file(path: str):
+    """Set the workspace file path (used for testing)"""
+    global WORKSPACE_FILE
+    WORKSPACE_FILE = path
 
 
 @app.get("/api/settings")
@@ -909,10 +915,12 @@ async def clear_workspace():
 # Static File Serving (Frontend)
 # ============================================
 
+FRONTEND_DIR = os.path.join(PROJECT_ROOT, "frontend")
+
 @app.get("/")
 async def serve_index():
     """Serve the main index.html file"""
-    index_path = os.path.join(PROJECT_ROOT, "index.html")
+    index_path = os.path.join(FRONTEND_DIR, "index.html")
     if os.path.exists(index_path):
         return FileResponse(index_path, media_type="text/html")
     raise HTTPException(status_code=404, detail="index.html not found")
@@ -920,7 +928,7 @@ async def serve_index():
 
 # Serve static files (JS, CSS) - must be after API routes
 # Mount at root to serve script.js, style.css, research-ui.js directly
-app.mount("/", StaticFiles(directory=PROJECT_ROOT, html=False), name="static")
+app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=False), name="static")
 
 
 if __name__ == "__main__":
@@ -933,7 +941,13 @@ if __name__ == "__main__":
     parser.add_argument("--clean", action="store_true", help="Clear workspace at startup")
     parser.add_argument("--port", type=int, default=8765, help="Port to run the server on (default: 8765)")
     parser.add_argument("--no-browser", action="store_true", help="Don't open browser automatically")
+    parser.add_argument("--workspace", type=str, help="Path to workspace file (default: workspace.json in project root)")
     args = parser.parse_args()
+
+    # Set custom workspace file if provided
+    if args.workspace:
+        set_workspace_file(args.workspace)
+        print(f"Using workspace file: {args.workspace}")
 
     # Clear workspace if --clean flag is provided
     if args.clean:

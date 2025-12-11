@@ -217,3 +217,18 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Node.js
+node_modules/
+package-lock.json
+
+# Test artifacts
+test-results/
+playwright-report/
+.playwright/
+
+# Workspace data
+workspace.json
+
+# Python virtualenv
+env312/

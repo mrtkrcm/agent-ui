@@ -78,6 +78,10 @@ test.describe('Action Widget', () => {
   test('action widget should render correctly', async ({ page }) => {
     await page.goto('/');
 
+    // Ensure command tab is active
+    await page.locator('.tab[data-tab-id="0"]').click();
+    await page.waitForTimeout(200);
+
     // Inject a mock action widget into command center
     await page.evaluate(() => {
       const chatContainer = document.querySelector('.chat-container');
@@ -100,8 +104,8 @@ test.describe('Action Widget', () => {
       }
     });
 
-    // Check structure
-    const widget = page.locator('.action-widget');
+    // Check structure - use .last() since other tests may have created action widgets
+    const widget = page.locator('.action-widget').last();
     await expect(widget).toBeVisible();
     await expect(widget.locator('.action-widget-header')).toBeVisible();
     await expect(widget.locator('.action-widget-type')).toContainText('TASK: CODE');
@@ -143,6 +147,8 @@ test.describe('Code Cell', () => {
     await page.goto('/');
 
     await page.locator('#newTabBtn').click();
+    // Wait for menu item to be visible before clicking
+    await expect(page.locator('.menu-item[data-type="code"]')).toBeVisible();
     await page.locator('.menu-item[data-type="code"]').click();
 
     await page.evaluate(() => {
@@ -169,8 +175,9 @@ test.describe('Result Preview', () => {
   test('result preview should display content', async ({ page }) => {
     await page.goto('/');
 
+    // Click menu and immediately click item
     await page.locator('#newTabBtn').click();
-    await page.locator('.menu-item[data-type="research"]').click();
+    await page.locator('.menu-item[data-type="research"]').click({ timeout: 2000 });
 
     await page.evaluate(() => {
       const chatContainer = document.querySelector('.tab-content.active .chat-container');

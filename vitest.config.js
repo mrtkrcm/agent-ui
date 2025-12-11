@@ -4,7 +4,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
-    include: ['tests/**/*.test.js'],
-    setupFiles: ['tests/setup.js'],
+    include: ['tests/frontend/**/*.test.js'],
+    setupFiles: ['tests/frontend/setup.js'],
   },
 });

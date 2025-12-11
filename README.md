@@ -1,9 +1,42 @@
 # Productive
 
-Productive is a new way to interact with LLM assistants in a productive way. It works similar to JupyterLab with several tabs where each tab corresponds to a chat around a topic, a deep research query or a coding/data analysis session.
+A multi-tab AI assistant interface with support for chat, code execution, and research workflows.
 
-Types of notebooks:
-- command center: this is where you land and launch new notebooks or agent workflows
-- data analysis notebook: essentially a jupyter notebook with agents
-- deep research: performing a research task with agents
-- normal chat interface
+## Quick Start
+
+```bash
+make install   # Install dependencies
+make dev       # Start server at http://localhost:8765
+```
+
+## Testing
+
+```bash
+make test           # Run all tests (58 total)
+make test-backend   # Backend API tests (pytest)
+make test-frontend  # Frontend unit tests (vitest)
+make test-e2e       # E2E browser tests (playwright)
+```
+
+## Tab Types
+
+- **Command Center**: Launch new notebooks and agent workflows
+- **Code**: Jupyter-style notebook with AI agents
+- **Research**: Deep research tasks with agents
+- **Chat**: Standard chat interface
+
+## Project Structure
+
+```
+├── backend/          # FastAPI server
+│   └── main.py       # API endpoints
+├── frontend/         # Web UI
+│   ├── index.html    # Entry point
+│   ├── script.js     # Application logic
+│   └── style.css     # Styles
+├── tests/
+│   ├── backend/      # API tests (pytest)
+│   ├── frontend/     # Unit tests (vitest)
+│   └── e2e/          # Browser tests (playwright)
+└── dev/              # Mockups and planning docs
+```

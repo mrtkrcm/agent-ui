@@ -27,7 +27,8 @@ test.describe('App Loading', () => {
     // Check main structural elements
     await expect(page.locator('.tab-bar')).toBeVisible();
     await expect(page.locator('.content-area')).toBeVisible();
-    await expect(page.locator('.tab-content')).toBeVisible();
+    // Check active tab content is visible
+    await expect(page.locator('.tab-content.active')).toBeVisible();
   });
 });
 
@@ -70,9 +71,9 @@ test.describe('Tab Management', () => {
   test('should close tabs', async ({ page }) => {
     await page.goto('/');
 
-    // Create a new tab
+    // Create a new tab - click menu button and immediately click menu item
     await page.locator('#newTabBtn').click();
-    await page.locator('.menu-item[data-type="chat"]').click();
+    await page.locator('.menu-item[data-type="chat"]').click({ timeout: 2000 });
 
     // Count tabs
     const countBefore = await page.locator('.tab').count();
@@ -130,6 +131,10 @@ test.describe('Debug Panel', () => {
 test.describe('Input Fields', () => {
   test('should have input field in command center', async ({ page }) => {
     await page.goto('/');
+
+    // Ensure command tab is active first
+    await page.locator('.tab[data-tab-id="0"]').click();
+    await page.waitForTimeout(200);
 
     const input = page.locator('#input-command');
     await expect(input).toBeVisible();
