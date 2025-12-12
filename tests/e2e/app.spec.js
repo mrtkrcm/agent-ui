@@ -71,9 +71,10 @@ test.describe('Tab Management', () => {
   test('should close tabs', async ({ page }) => {
     await page.goto('/');
 
-    // Create a new tab - click menu button and immediately click menu item
+    // Create a new tab - click menu button and wait for menu item
     await page.locator('#newTabBtn').click();
-    await page.locator('.menu-item[data-type="chat"]').click({ timeout: 2000 });
+    await page.waitForTimeout(100);
+    await page.locator('.menu-item[data-type="chat"]').click();
 
     // Count tabs
     const countBefore = await page.locator('.tab').count();
@@ -166,9 +167,13 @@ test.describe('Workspace Persistence', () => {
 
     // Create tabs via menu
     await page.locator('#newTabBtn').click();
+    await page.waitForTimeout(100);
     await page.locator('.menu-item[data-type="agent"]').click();
 
-    // Wait for debounced save
+    // Wait for the new tab to appear
+    await expect(page.locator('.tab')).toHaveCount(initialCount + 1, { timeout: 5000 });
+
+    // Wait for debounced save (1s debounce + buffer)
     await page.waitForTimeout(2000);
 
     // Reload

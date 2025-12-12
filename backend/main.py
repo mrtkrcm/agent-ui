@@ -806,14 +806,26 @@ async def health():
 
 
 # File paths (relative to project root)
-# These can be overridden via command-line arguments
+# These can be overridden via command-line arguments or set_*_file functions
 SETTINGS_FILE = os.path.join(PROJECT_ROOT, "settings.json")
 WORKSPACE_FILE = os.path.join(PROJECT_ROOT, "workspace.json")
+
+def set_settings_file(path: str):
+    """Set the settings file path (used for testing)"""
+    global SETTINGS_FILE
+    SETTINGS_FILE = path
 
 def set_workspace_file(path: str):
     """Set the workspace file path (used for testing)"""
     global WORKSPACE_FILE
     WORKSPACE_FILE = path
+
+def set_data_dir(directory: str):
+    """Set the data directory containing settings.json and workspace.json"""
+    global SETTINGS_FILE, WORKSPACE_FILE
+    os.makedirs(directory, exist_ok=True)
+    SETTINGS_FILE = os.path.join(directory, "settings.json")
+    WORKSPACE_FILE = os.path.join(directory, "workspace.json")
 
 
 @app.get("/api/settings")
@@ -941,13 +953,13 @@ if __name__ == "__main__":
     parser.add_argument("--clean", action="store_true", help="Clear workspace at startup")
     parser.add_argument("--port", type=int, default=8765, help="Port to run the server on (default: 8765)")
     parser.add_argument("--no-browser", action="store_true", help="Don't open browser automatically")
-    parser.add_argument("--workspace", type=str, help="Path to workspace file (default: workspace.json in project root)")
+    parser.add_argument("--data-dir", type=str, help="Directory for data files (settings.json, workspace.json)")
     args = parser.parse_args()
 
-    # Set custom workspace file if provided
-    if args.workspace:
-        set_workspace_file(args.workspace)
-        print(f"Using workspace file: {args.workspace}")
+    # Set custom data directory if provided
+    if args.data_dir:
+        set_data_dir(args.data_dir)
+        print(f"Using data directory: {args.data_dir}")
 
     # Clear workspace if --clean flag is provided
     if args.clean:

@@ -4,16 +4,13 @@ import os from 'os';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const projectRoot = path.dirname(__dirname);
 
-// Use a temp directory for test workspace to avoid polluting the real workspace
-const testWorkspaceDir = path.join(os.tmpdir(), 'productive-test');
-const testWorkspaceFile = path.join(testWorkspaceDir, 'workspace.json');
-
-// Path to the python in the virtualenv
-const pythonPath = path.join(__dirname, 'env312', 'bin', 'python');
+// Use a temp directory for test data to avoid polluting the real workspace
+const testDataDir = path.join(os.tmpdir(), 'productive-test');
 
 export default defineConfig({
-  testDir: './tests/e2e',
+  testDir: './e2e',
   // Run tests serially to avoid race conditions with shared server state
   fullyParallel: false,
   workers: 1,
@@ -32,11 +29,11 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `mkdir -p "${testWorkspaceDir}" && cd backend && "${pythonPath}" main.py --port 8766 --no-browser --workspace "${testWorkspaceFile}"`,
+    command: `mkdir -p "${testDataDir}" && cd "${projectRoot}/backend" && python main.py --port 8766 --no-browser --data-dir "${testDataDir}"`,
     url: 'http://localhost:8766',
     reuseExistingServer: !process.env.CI,
     timeout: 30000,
   },
   // Clean up temp workspace after tests
-  globalTeardown: './tests/e2e/global-teardown.js',
+  globalTeardown: './e2e/global-teardown.js',
 });

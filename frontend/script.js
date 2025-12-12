@@ -418,7 +418,7 @@ async function sendMessage(tabId) {
 
 async function generateNotebookTitle(tabId, query) {
     const currentSettings = getSettings();
-    const backendEndpoint = 'http://localhost:8765/api';
+    const backendEndpoint = '/api';
     const llmEndpoint = currentSettings.endpoint || 'https://api.openai.com/v1';
     const modelToUse = currentSettings.model || 'gpt-4';
 
@@ -525,7 +525,7 @@ function getConversationHistory(chatContainer) {
 
 async function streamChatResponse(messages, chatContainer, notebookType, tabId) {
     const currentSettings = getSettings();
-    const backendEndpoint = 'http://localhost:8765/api';
+    const backendEndpoint = '/api';
     const llmEndpoint = currentSettings.endpoint || 'https://api.openai.com/v1';
 
     // Determine which model to use
@@ -918,7 +918,7 @@ async function updateActionWidgetWithResult(tabId, resultContent, figures) {
             // Get the command center tab ID (tab 0)
             const commandTabId = '0';
 
-            await fetch('http://localhost:8765/api/conversation/add-tool-response', {
+            await fetch('/api/conversation/add-tool-response', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -1191,7 +1191,7 @@ function parseMarkdown(text) {
 
 async function loadWorkspace() {
     try {
-        const response = await fetch('http://localhost:8765/api/workspace');
+        const response = await fetch('/api/workspace');
         if (response.ok) {
             const workspace = await response.json();
             console.log('Workspace loaded:', workspace);
@@ -1712,7 +1712,7 @@ function saveWorkspaceDebounced() {
     saveWorkspaceTimer = setTimeout(async () => {
         try {
             const workspace = serializeWorkspace();
-            const response = await fetch('http://localhost:8765/api/workspace', {
+            const response = await fetch('/api/workspace', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(workspace)
@@ -1733,7 +1733,7 @@ function saveWorkspaceDebounced() {
 async function loadSettings() {
     // Try to load from backend API (file-based) first
     try {
-        const response = await fetch('http://localhost:8765/api/settings');
+        const response = await fetch('/api/settings');
         if (response.ok) {
             const fileSettings = await response.json();
             console.log('Settings loaded from file:', fileSettings);
@@ -1846,7 +1846,7 @@ async function saveSettings() {
 
     // Save to backend API (file-based) first
     try {
-        const response = await fetch('http://localhost:8765/api/settings', {
+        const response = await fetch('/api/settings', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(settings)
@@ -1958,7 +1958,7 @@ function getSettings() {
 // Sandbox management for code notebooks
 async function startSandbox(tabId) {
     const currentSettings = getSettings();
-    const backendEndpoint = 'http://localhost:8765/api';
+    const backendEndpoint = '/api';
 
     if (!currentSettings.e2bKey) {
         console.log('No E2B key configured, skipping sandbox start');
@@ -2013,7 +2013,7 @@ async function startSandbox(tabId) {
 }
 
 async function stopSandbox(tabId) {
-    const backendEndpoint = 'http://localhost:8765/api';
+    const backendEndpoint = '/api';
 
     try {
         await fetch(`${backendEndpoint}/sandbox/stop`, {
@@ -2128,7 +2128,7 @@ async function loadDebugMessages() {
         const activeTab = document.querySelector('.tab.active');
         const tabId = activeTab ? activeTab.dataset.tabId : '0';
 
-        const response = await fetch(`http://localhost:8765/api/debug/messages/${tabId}`);
+        const response = await fetch(`/api/debug/messages/${tabId}`);
 
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);

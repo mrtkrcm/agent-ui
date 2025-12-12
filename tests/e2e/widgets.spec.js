@@ -147,8 +147,7 @@ test.describe('Code Cell', () => {
     await page.goto('/');
 
     await page.locator('#newTabBtn').click();
-    // Wait for menu item to be visible before clicking
-    await expect(page.locator('.menu-item[data-type="code"]')).toBeVisible();
+    await page.waitForTimeout(100);
     await page.locator('.menu-item[data-type="code"]').click();
 
     await page.evaluate(() => {

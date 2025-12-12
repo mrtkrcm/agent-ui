@@ -35,19 +35,25 @@ class TestSettingsEndpoints:
         # Response should be a dict (possibly empty or with settings)
         assert isinstance(response.json(), dict)
 
-    def test_save_and_load_settings(self, client, sample_settings, tmp_path, monkeypatch):
+    def test_save_and_load_settings(self, client, sample_settings, tmp_path):
         """Test saving and loading settings"""
+        import main
         # Use a temp file for settings
         settings_file = tmp_path / "settings.json"
-        monkeypatch.setattr("main.PROJECT_ROOT", str(tmp_path))
+        original_settings_file = main.SETTINGS_FILE
+        main.set_settings_file(str(settings_file))
 
-        # Save settings
-        response = client.post("/api/settings", json=sample_settings)
-        assert response.status_code == 200
+        try:
+            # Save settings
+            response = client.post("/api/settings", json=sample_settings)
+            assert response.status_code == 200
 
-        # Load settings back
-        response = client.get("/api/settings")
-        assert response.status_code == 200
+            # Load settings back
+            response = client.get("/api/settings")
+            assert response.status_code == 200
+        finally:
+            # Restore original settings file path
+            main.set_settings_file(original_settings_file)
 
 
 class TestWorkspaceEndpoints:
@@ -62,35 +68,59 @@ class TestWorkspaceEndpoints:
         assert "tabs" in data
         assert "tabCounter" in data
 
-    def test_save_workspace(self, client, sample_workspace):
+    def test_save_workspace(self, client, sample_workspace, tmp_path):
         """Test saving workspace"""
-        response = client.post("/api/workspace", json=sample_workspace)
-        assert response.status_code == 200
-        # API returns {"success": true}
-        assert response.json().get("success") == True
+        import main
+        workspace_file = tmp_path / "workspace.json"
+        original_workspace_file = main.WORKSPACE_FILE
+        main.set_workspace_file(str(workspace_file))
 
-    def test_clear_workspace(self, client):
+        try:
+            response = client.post("/api/workspace", json=sample_workspace)
+            assert response.status_code == 200
+            # API returns {"success": true}
+            assert response.json().get("success") == True
+        finally:
+            main.set_workspace_file(original_workspace_file)
+
+    def test_clear_workspace(self, client, tmp_path):
         """Test clearing workspace"""
-        response = client.post("/api/workspace/clear")
-        assert response.status_code == 200
-        # API returns {"success": true, "workspace": {...}}
-        data = response.json()
-        assert data.get("success") == True
-        assert "workspace" in data
+        import main
+        workspace_file = tmp_path / "workspace.json"
+        original_workspace_file = main.WORKSPACE_FILE
+        main.set_workspace_file(str(workspace_file))
 
-    def test_workspace_structure_validation(self, client, sample_workspace):
+        try:
+            response = client.post("/api/workspace/clear")
+            assert response.status_code == 200
+            # API returns {"success": true, "workspace": {...}}
+            data = response.json()
+            assert data.get("success") == True
+            assert "workspace" in data
+        finally:
+            main.set_workspace_file(original_workspace_file)
+
+    def test_workspace_structure_validation(self, client, sample_workspace, tmp_path):
         """Test that saved workspace maintains structure"""
-        # Save
-        client.post("/api/workspace", json=sample_workspace)
+        import main
+        workspace_file = tmp_path / "workspace.json"
+        original_workspace_file = main.WORKSPACE_FILE
+        main.set_workspace_file(str(workspace_file))
 
-        # Load
-        response = client.get("/api/workspace")
-        data = response.json()
+        try:
+            # Save
+            client.post("/api/workspace", json=sample_workspace)
 
-        # Verify structure preserved
-        assert data["version"] == sample_workspace["version"]
-        assert data["tabCounter"] == sample_workspace["tabCounter"]
-        assert len(data["tabs"]) == len(sample_workspace["tabs"])
+            # Load
+            response = client.get("/api/workspace")
+            data = response.json()
+
+            # Verify structure preserved
+            assert data["version"] == sample_workspace["version"]
+            assert data["tabCounter"] == sample_workspace["tabCounter"]
+            assert len(data["tabs"]) == len(sample_workspace["tabs"])
+        finally:
+            main.set_workspace_file(original_workspace_file)
 
 
 class TestChatEndpoints:
