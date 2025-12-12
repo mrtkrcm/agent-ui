@@ -1,0 +1,151 @@
+Customer_ID,Age,Gender,Income,Region,Product_Category,Purchase_Amount,Purchase_Frequency,Payment_Method
+1,40,Male,65009,North,Books,500,4.0,Credit Card
+2,33,Female,56428,West,Electronics,500,4.8,Credit Card
+3,42,Female,49399,North,Electronics,500,4.0,Bank Transfer
+4,53,Female,84145,North,Electronics,500,4.0,Credit Card
+5,32,Male,53861,North,Electronics,500,4.8,Bank Transfer
+6,32,Female,33712,North,Clothing,500,4.8,Cash on Delivery
+7,53,Female,116815,North,Electronics,500,4.0,Cash on Delivery
+8,44,Male,75476,East,Electronics,500,4.0,Bank Transfer
+9,29,Male,20000,South,Electronics,500,4.4,Cash on Delivery
+10,41,Female,74631,West,Home & Kitchen,500,4.0,Credit Card
+11,29,Female,24006,West,Clothing,493,4.7,Bank Transfer
+12,29,Female,59241,South,Clothing,500,4.8,Credit Card
+13,37,Female,78671,North,Home & Kitchen,500,4.0,Credit Card
+14,18,Female,20000,South,Books,444,3.7,PayPal
+15,18,Male,46267,East,Electronics,500,4.8,Bank Transfer
+16,28,Male,50255,North,Books,500,4.8,Cash on Delivery
+17,22,Male,49441,East,Home & Kitchen,500,4.8,Bank Transfer
+18,38,Female,94935,South,Electronics,500,4.0,PayPal
+19,24,Male,31092,East,Sports,500,4.8,Bank Transfer
+20,18,Female,20000,South,Sports,416,3.7,Bank Transfer
+21,52,Female,60209,North,Electronics,500,4.0,Credit Card
+22,32,Female,31683,West,Clothing,500,4.8,Credit Card
+23,35,Male,50957,East,Sports,500,4.8,Credit Card
+24,18,Female,33823,North,Books,500,4.6,Credit Card
+25,28,Male,47533,West,Electronics,500,4.8,Credit Card
+26,36,Female,70543,South,Clothing,500,4.0,Credit Card
+27,21,Male,31760,West,Clothing,500,4.6,Credit Card
+28,39,Male,87570,East,Home & Kitchen,500,4.0,Credit Card
+29,27,Female,35206,South,Home & Kitchen,500,4.8,Cash on Delivery
+30,31,Male,100903,North,Clothing,500,4.8,Credit Card
+31,27,Male,53013,North,Home & Kitchen,500,4.8,Credit Card
+32,57,Female,68356,South,Books,500,4.0,PayPal
+33,34,Female,29582,East,Electronics,500,4.8,Credit Card
+34,22,Female,42649,North,Clothing,500,4.8,Cash on Delivery
+35,44,Female,61530,North,Books,500,4.0,Bank Transfer
+36,20,Female,44280,West,Sports,500,4.8,Credit Card
+37,37,Male,64964,West,Home & Kitchen,500,4.0,Credit Card
+38,18,Male,25543,South,Home & Kitchen,500,4.1,Bank Transfer
+39,19,Male,20000,North,Electronics,500,3.8,Cash on Delivery
+40,37,Female,25203,North,Clothing,500,4.0,Credit Card
+41,43,Female,55569,North,Home & Kitchen,500,4.0,Bank Transfer
+42,37,Male,72627,West,Clothing,500,4.0,Credit Card
+43,33,Male,53781,North,Clothing,500,4.8,Cash on Delivery
+44,31,Female,21585,East,Clothing,436,4.6,Credit Card
+45,18,Male,30463,North,Electronics,500,4.3,Cash on Delivery
+46,26,Female,46706,East,Clothing,500,4.8,PayPal
+47,29,Female,25822,East,Clothing,492,4.8,PayPal
+48,47,Female,73574,West,Clothing,500,4.0,Bank Transfer
+49,39,Male,59664,North,Electronics,500,4.0,Credit Card
+50,18,Female,20000,North,Sports,413,3.7,Credit Card
+51,38,Female,64155,North,Home & Kitchen,500,4.0,Credit Card
+52,30,Female,56215,West,Books,500,4.8,Credit Card
+53,26,Female,60661,West,Books,500,4.8,Bank Transfer
+54,42,Female,84076,East,Home & Kitchen,500,4.0,Credit Card
+55,47,Female,42946,East,Electronics,500,4.0,Credit Card
+56,46,Male,50243,East,Home & Kitchen,500,4.0,Cash on Delivery
+57,24,Female,46300,North,Home & Kitchen,500,4.8,Bank Transfer
+58,31,Female,56775,West,Books,500,4.8,Cash on Delivery
+59,38,Male,67300,South,Clothing,500,4.0,Cash on Delivery
+60,46,Female,120000,South,Electronics,500,4.0,Credit Card
+61,29,Female,54917,South,Clothing,500,4.8,Credit Card
+62,32,Female,70711,North,Clothing,500,4.8,Bank Transfer
+63,21,Male,50580,North,Home & Kitchen,500,4.8,PayPal
+64,20,Male,43027,East,Home & Kitchen,500,4.8,Credit Card
+65,44,Female,59694,North,Clothing,500,4.0,Bank Transfer
+66,51,Female,91679,East,Sports,500,4.0,Credit Card
+67,34,Male,35543,North,Home & Kitchen,500,4.8,Credit Card
+68,47,Female,65763,South,Clothing,500,4.0,Credit Card
+69,39,Female,48792,North,Electronics,500,4.0,Cash on Delivery
+70,27,Female,42137,South,Electronics,500,4.8,Bank Transfer
+71,39,Female,104793,East,Clothing,500,4.0,Credit Card
+72,53,Male,42154,North,Electronics,500,4.0,Bank Transfer
+73,34,Male,64725,East,Electronics,500,4.8,Credit Card
+74,53,Male,47245,South,Clothing,500,4.0,Credit Card
+75,18,Female,20000,East,Electronics,500,3.7,Bank Transfer
+76,44,Male,87779,West,Sports,500,4.0,Cash on Delivery
+77,36,Male,55285,East,Electronics,500,4.0,Bank Transfer
+78,31,Male,24945,North,Home & Kitchen,500,4.8,Bank Transfer
+79,36,Female,39693,North,Clothing,500,4.0,Credit Card
+80,18,Female,40591,North,Sports,500,4.8,Credit Card
+81,32,Male,33392,East,Electronics,500,4.8,Credit Card
+82,39,Male,62829,North,Clothing,500,4.0,Credit Card
+83,52,Female,78911,South,Sports,500,4.0,Credit Card
+84,28,Male,28967,East,Sports,500,4.8,Credit Card
+85,25,Male,80378,South,Sports,500,4.8,Bank Transfer
+86,28,Male,54678,East,Clothing,500,4.8,PayPal
+87,45,Male,26997,North,Electronics,500,4.0,Credit Card
+88,38,Male,60729,North,Books,500,4.0,Credit Card
+89,28,Female,28764,East,Sports,500,4.8,PayPal
+90,41,Male,78548,South,Home & Kitchen,500,4.0,Credit Card
+91,36,Female,38149,East,Home & Kitchen,500,4.0,Bank Transfer
+92,46,Male,66705,South,Clothing,500,4.0,Credit Card
+93,26,Female,49099,North,Books,500,4.8,Credit Card
+94,31,Female,63815,West,Electronics,500,4.8,Credit Card
+95,30,Male,20994,East,Clothing,475,4.6,Bank Transfer
+96,18,Female,20309,East,Clothing,412,3.7,Credit Card
+97,38,Male,47501,North,Home & Kitchen,500,4.0,Bank Transfer
+98,38,Female,43933,East,Clothing,500,4.0,Bank Transfer
+99,35,Male,87809,South,Electronics,500,4.8,Credit Card
+100,32,Male,56099,North,Home & Kitchen,500,4.8,Bank Transfer
+101,18,Male,20000,West,Clothing,372,3.7,Bank Transfer
+102,29,Female,61857,North,Home & Kitchen,500,4.8,Bank Transfer
+103,30,Female,87443,West,Electronics,500,4.8,Bank Transfer
+104,25,Female,58149,South,Home & Kitchen,500,4.8,Bank Transfer
+105,33,Male,20000,North,Home & Kitchen,406,4.7,Bank Transfer
+106,39,Female,48815,South,Electronics,500,4.0,Bank Transfer
+107,57,Male,110838,West,Clothing,500,4.0,PayPal
+108,37,Female,41346,East,Electronics,500,4.0,PayPal
+109,38,Male,65876,West,Electronics,500,4.0,Bank Transfer
+110,34,Male,66492,East,Sports,500,4.8,Bank Transfer
+111,18,Male,20000,East,Clothing,441,3.7,Credit Card
+112,34,Male,49809,West,Sports,500,4.8,Bank Transfer
+113,35,Female,20000,North,Clothing,373,4.8,Bank Transfer
+114,64,Male,75512,South,Books,500,4.0,Credit Card
+115,32,Female,42948,North,Books,500,4.8,Bank Transfer
+116,38,Male,32044,West,Home & Kitchen,500,4.0,Credit Card
+117,34,Female,83648,West,Home & Kitchen,500,4.8,Credit Card
+118,20,Male,20000,North,Clothing,423,3.8,Bank Transfer
+119,48,Male,63199,East,Clothing,500,4.0,Credit Card
+120,44,Female,68614,West,Sports,500,4.0,Bank Transfer
+121,44,Male,94825,North,Sports,500,4.0,Bank Transfer
+122,24,Male,20000,East,Sports,472,4.1,Credit Card
+123,51,Female,99763,West,Electronics,500,4.0,Credit Card
+124,18,Female,27204,North,Books,500,4.2,Credit Card
+125,42,Male,43369,East,Sports,500,4.0,PayPal
+126,61,Male,100742,North,Electronics,500,4.0,Cash on Delivery
+127,23,Female,38481,West,Electronics,500,4.8,PayPal
+128,28,Male,29995,West,Books,500,4.8,Credit Card
+129,36,Male,55396,West,Home & Kitchen,500,4.0,Credit Card
+130,28,Male,34293,South,Sports,500,4.8,PayPal
+131,18,Female,29270,West,Electronics,500,4.3,Bank Transfer
+132,35,Female,65742,West,Books,500,4.8,Credit Card
+133,22,Male,64720,South,Clothing,500,4.8,Bank Transfer
+134,40,Male,35243,West,Electronics,500,4.0,Credit Card
+135,23,Male,77160,North,Electronics,500,4.8,Cash on Delivery
+136,53,Female,40458,East,Sports,500,4.0,Credit Card
+137,25,Male,34464,North,Books,500,4.8,Credit Card
+138,31,Male,58266,North,Home & Kitchen,500,4.8,Cash on Delivery
+139,44,Female,71619,North,Clothing,500,4.0,Credit Card
+140,20,Male,20000,East,Sports,418,3.8,Cash on Delivery
+141,37,Female,51337,South,Clothing,500,4.0,Credit Card
+142,50,Male,65139,East,Sports,500,4.0,Credit Card
+143,18,Male,20000,North,Clothing,357,3.7,Credit Card
+144,37,Male,72492,South,Clothing,500,4.0,Bank Transfer
+145,38,Female,64140,South,Home & Kitchen,500,4.0,Credit Card
+146,44,Female,52141,East,Clothing,500,4.0,Credit Card
+147,20,Female,47991,South,Books,500,4.8,Credit Card
+148,19,Male,34645,East,Home & Kitchen,500,4.7,PayPal
+149,41,Female,77757,West,Clothing,500,4.0,Credit Card
+150,38,Male,69592,East,Sports,500,4.0,Bank Transfer

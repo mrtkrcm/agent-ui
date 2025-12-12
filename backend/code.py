@@ -25,6 +25,55 @@ TOOLS = [
                 "required": ["code"]
             }
         }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "upload_files",
+            "description": "Upload files from the local workspace to the code execution environment for analysis. Files will be available at /home/user/<filename>. Use this to load data files, scripts, or any files you need to analyze.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "paths": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "List of file paths relative to the workspace root (e.g., ['data/sales.csv', 'config.json'])"
+                    }
+                },
+                "required": ["paths"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "download_files",
+            "description": "Download files from the code execution environment to the local workspace. Use this to save generated files, processed data, or any output files you want to keep.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "files": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "sandbox_path": {
+                                    "type": "string",
+                                    "description": "Path in the sandbox (e.g., '/home/user/output.csv')"
+                                },
+                                "local_path": {
+                                    "type": "string",
+                                    "description": "Destination path relative to workspace (e.g., 'results/output.csv')"
+                                }
+                            },
+                            "required": ["sandbox_path", "local_path"]
+                        },
+                        "description": "List of files to download with their sandbox and local paths"
+                    }
+                },
+                "required": ["files"]
+            }
+        }
     }
 ]
 
@@ -81,12 +130,126 @@ def format_thinking_cell(content: str):
     }
 
 
-def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox):
+def upload_files_to_sandbox(sbx: Sandbox, paths: List[str], files_root: str) -> str:
+    """
+    Upload multiple files to the sandbox.
+
+    Args:
+        sbx: E2B sandbox instance
+        paths: List of relative file paths
+        files_root: Root directory to resolve relative paths
+
+    Returns:
+        String describing what was uploaded or errors encountered
+    """
+    results = []
+
+    for rel_path in paths:
+        # Normalize the path (remove ./ prefix if present)
+        rel_path = rel_path.lstrip('./')
+        local_path = os.path.join(files_root, rel_path)
+
+        # Security check: ensure path doesn't escape files_root
+        real_local = os.path.realpath(local_path)
+        real_root = os.path.realpath(files_root)
+        if not real_local.startswith(real_root):
+            results.append(f"Error: {rel_path} - path outside workspace")
+            continue
+
+        if not os.path.exists(local_path):
+            results.append(f"Error: {rel_path} - file not found")
+            continue
+
+        if not os.path.isfile(local_path):
+            results.append(f"Error: {rel_path} - not a file")
+            continue
+
+        try:
+            # Get just the filename for the sandbox path
+            filename = os.path.basename(rel_path)
+            sandbox_path = f"/home/user/{filename}"
+
+            with open(local_path, "rb") as f:
+                sbx.files.write(sandbox_path, f)
+
+            results.append(f"Uploaded: {rel_path} -> {sandbox_path}")
+        except Exception as e:
+            results.append(f"Error uploading {rel_path}: {str(e)}")
+
+    return "\n".join(results)
+
+
+def download_files_from_sandbox(sbx: Sandbox, files: List[Dict], files_root: str) -> str:
+    """
+    Download multiple files from the sandbox to the local workspace.
+
+    Args:
+        sbx: E2B sandbox instance
+        files: List of dicts with 'sandbox_path' and 'local_path' keys
+        files_root: Root directory to resolve relative paths
+
+    Returns:
+        String describing what was downloaded or errors encountered
+    """
+    results = []
+
+    for file_spec in files:
+        sandbox_path = file_spec.get('sandbox_path', '')
+        local_rel_path = file_spec.get('local_path', '')
+
+        if not sandbox_path or not local_rel_path:
+            results.append(f"Error: Missing sandbox_path or local_path")
+            continue
+
+        # Normalize the local path (remove ./ prefix if present)
+        local_rel_path = local_rel_path.lstrip('./')
+        local_path = os.path.join(files_root, local_rel_path)
+
+        # Security check: ensure path doesn't escape files_root
+        real_local = os.path.realpath(os.path.dirname(local_path))
+        real_root = os.path.realpath(files_root)
+        # Need to handle case where parent dir doesn't exist yet
+        test_path = local_path
+        while not os.path.exists(os.path.dirname(test_path)):
+            test_path = os.path.dirname(test_path)
+        real_local = os.path.realpath(test_path)
+        if not real_local.startswith(real_root):
+            results.append(f"Error: {local_rel_path} - path outside workspace")
+            continue
+
+        try:
+            # Read file content from sandbox
+            content = sbx.files.read(sandbox_path)
+
+            # Create parent directories if needed
+            os.makedirs(os.path.dirname(local_path), exist_ok=True)
+
+            # Write to local file
+            # Content from e2b can be bytes or string
+            mode = 'wb' if isinstance(content, bytes) else 'w'
+            with open(local_path, mode) as f:
+                f.write(content)
+
+            results.append(f"Downloaded: {sandbox_path} -> {local_rel_path}")
+        except Exception as e:
+            results.append(f"Error downloading {sandbox_path}: {str(e)}")
+
+    return "\n".join(results)
+
+
+def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox, files_root: str = None):
     """
     Stream code execution results
 
     Yields:
         dict: Updates with type 'thinking', 'code', or 'done'
+
+    Args:
+        client: OpenAI-compatible client
+        model: Model name to use
+        messages: Conversation messages
+        sbx: E2B sandbox instance
+        files_root: Root directory for file uploads (optional)
     """
     turns = 0
     done = False
@@ -140,9 +303,53 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
                     try:
                         args = json.loads(tool_call.function.arguments)
                         code = args["code"]
-                    except:
-                        yield {"type": "error", "content": "Failed to parse code arguments"}
-                        return
+                    except json.JSONDecodeError as e:
+                        error_msg = f"JSON parse error: {e}. Raw arguments: {tool_call.function.arguments[:500]}"
+                        print(f"[code.py] {error_msg}")
+                        # Treat as tool error so LLM can recover
+                        output = f"Error parsing code arguments: {e}"
+                        messages.append({
+                            "role": "assistant",
+                            "content": content,
+                            "tool_calls": [{
+                                "id": tool_call.id,
+                                "type": "function",
+                                "function": {
+                                    "name": tool_call.function.name,
+                                    "arguments": tool_call.function.arguments,
+                                }
+                            }]
+                        })
+                        messages.append({
+                            "role": "tool",
+                            "tool_call_id": tool_call.id,
+                            "content": output
+                        })
+                        yield {"type": "error", "content": f"Failed to parse code arguments: {e}"}
+                        continue
+                    except KeyError as e:
+                        error_msg = f"Missing required key {e} in arguments: {tool_call.function.arguments[:500]}"
+                        print(f"[code.py] {error_msg}")
+                        output = f"Error: Missing required 'code' parameter"
+                        messages.append({
+                            "role": "assistant",
+                            "content": content,
+                            "tool_calls": [{
+                                "id": tool_call.id,
+                                "type": "function",
+                                "function": {
+                                    "name": tool_call.function.name,
+                                    "arguments": tool_call.function.arguments,
+                                }
+                            }]
+                        })
+                        messages.append({
+                            "role": "tool",
+                            "tool_call_id": tool_call.id,
+                            "content": output
+                        })
+                        yield {"type": "error", "content": output}
+                        continue
 
                     # Send code cell (before execution)
                     yield {"type": "code_start", "code": code}
@@ -189,6 +396,127 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
                         yield format_code_cell(code, f"Execution error: {str(e)}", True)
                         output = f"Execution failed: {str(e)}"
                         has_error = True
+
+                    # Add to message history
+                    messages.append({
+                        "role": "assistant",
+                        "content": content,
+                        "tool_calls": [{
+                            "id": tool_call.id,
+                            "type": "function",
+                            "function": {
+                                "name": tool_call.function.name,
+                                "arguments": tool_call.function.arguments,
+                            }
+                        }]
+                    })
+
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tool_call.id,
+                        "content": output
+                    })
+
+                elif tool_call.function.name == "upload_files":
+                    # Parse arguments
+                    try:
+                        args = json.loads(tool_call.function.arguments)
+                        paths = args["paths"]
+                    except (json.JSONDecodeError, KeyError) as e:
+                        error_msg = f"Failed to parse upload_files arguments: {e}. Raw: {tool_call.function.arguments[:500]}"
+                        print(f"[code.py] {error_msg}")
+                        output = f"Error parsing upload_files arguments: {e}"
+                        messages.append({
+                            "role": "assistant",
+                            "content": content,
+                            "tool_calls": [{
+                                "id": tool_call.id,
+                                "type": "function",
+                                "function": {
+                                    "name": tool_call.function.name,
+                                    "arguments": tool_call.function.arguments,
+                                }
+                            }]
+                        })
+                        messages.append({
+                            "role": "tool",
+                            "tool_call_id": tool_call.id,
+                            "content": output
+                        })
+                        yield {"type": "error", "content": output}
+                        continue
+
+                    # Check if files_root is available
+                    if not files_root:
+                        output = "Error: File upload not available - no workspace configured"
+                    else:
+                        # Upload files
+                        output = upload_files_to_sandbox(sbx, paths, files_root)
+
+                    # Send upload notification to UI
+                    yield {"type": "upload", "paths": paths, "output": output}
+
+                    # Add to message history
+                    messages.append({
+                        "role": "assistant",
+                        "content": content,
+                        "tool_calls": [{
+                            "id": tool_call.id,
+                            "type": "function",
+                            "function": {
+                                "name": tool_call.function.name,
+                                "arguments": tool_call.function.arguments,
+                            }
+                        }]
+                    })
+
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tool_call.id,
+                        "content": output
+                    })
+
+                elif tool_call.function.name == "download_files":
+                    # Parse arguments
+                    try:
+                        args = json.loads(tool_call.function.arguments)
+                        files = args["files"]
+                    except (json.JSONDecodeError, KeyError) as e:
+                        error_msg = f"Failed to parse download_files arguments: {e}. Raw: {tool_call.function.arguments[:500]}"
+                        print(f"[code.py] {error_msg}")
+                        output = f"Error parsing download_files arguments: {e}"
+                        messages.append({
+                            "role": "assistant",
+                            "content": content,
+                            "tool_calls": [{
+                                "id": tool_call.id,
+                                "type": "function",
+                                "function": {
+                                    "name": tool_call.function.name,
+                                    "arguments": tool_call.function.arguments,
+                                }
+                            }]
+                        })
+                        messages.append({
+                            "role": "tool",
+                            "tool_call_id": tool_call.id,
+                            "content": output
+                        })
+                        yield {"type": "error", "content": output}
+                        continue
+
+                    # Check if files_root is available
+                    if not files_root:
+                        output = "Error: File download not available - no workspace configured"
+                    else:
+                        # Download files
+                        output = download_files_from_sandbox(sbx, files, files_root)
+
+                    # Extract paths for UI display
+                    paths = [f"{f.get('sandbox_path', '')} -> {f.get('local_path', '')}" for f in files]
+
+                    # Send download notification to UI
+                    yield {"type": "download", "paths": paths, "output": output}
 
                     # Add to message history
                     messages.append({

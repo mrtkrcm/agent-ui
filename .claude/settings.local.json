@@ -1,7 +1,11 @@
 {
   "permissions": {
     "allow": [
-      "Bash(open index.html)"
+      "Bash(open index.html)",
+      "Bash(npm test:*)",
+      "Bash(npx playwright test:*)",
+      "Bash(source env312/bin/activate:*)",
+      "Bash(python -m pytest:*)"
     ],
     "deny": [],
     "ask": []

@@ -152,6 +152,102 @@ class TestChatEndpoints:
         # Empty messages should return 400
         assert response.status_code == 400
 
+    def test_chat_stream_accepts_frontend_context(self, client):
+        """Test that chat accepts frontend_context parameter"""
+        response = client.post("/api/chat/stream", json={
+            "messages": [{"role": "user", "content": "Hello"}],
+            "notebook_type": "code",
+            "endpoint": "https://api.openai.com/v1",
+            "token": "test",
+            "model": "gpt-4",
+            "notebook_id": "1",
+            "frontend_context": {
+                "theme": {
+                    "name": "forest",
+                    "accent": "#1b5e20",
+                    "bg": "#e8f5e9",
+                    "border": "#1b5e20"
+                },
+                "open_notebooks": ["command", "code"]
+            }
+        })
+        # Request should be valid (actual streaming would fail due to invalid endpoint, but request is accepted)
+        # The request gets accepted and starts streaming, so we won't get a 4xx error
+        # Since we're using an invalid API key, it will eventually error but should accept the request format
+        assert response.status_code == 200  # SSE stream starts
+
+
+class TestFrontendContextModel:
+    """Test FrontendContext Pydantic model"""
+
+    def test_frontend_context_model_creation(self):
+        """Test that FrontendContext model can be created"""
+        import main
+        ctx = main.FrontendContext(
+            theme={"name": "forest", "accent": "#1b5e20", "bg": "#e8f5e9"},
+            open_notebooks=["command", "code"]
+        )
+        assert ctx.theme["name"] == "forest"
+        assert ctx.open_notebooks == ["command", "code"]
+
+    def test_frontend_context_optional_fields(self):
+        """Test that FrontendContext fields are optional"""
+        import main
+        ctx = main.FrontendContext()
+        assert ctx.theme is None
+        assert ctx.open_notebooks is None
+
+    def test_chat_request_with_frontend_context(self):
+        """Test ChatRequest with frontend_context"""
+        import main
+        ctx = main.FrontendContext(
+            theme={"name": "sapphire", "accent": "#0d47a1"}
+        )
+        req = main.ChatRequest(
+            messages=[],
+            endpoint="https://api.openai.com/v1",
+            frontend_context=ctx
+        )
+        assert req.frontend_context is not None
+        assert req.frontend_context.theme["name"] == "sapphire"
+
+
+class TestStylingContext:
+    """Test styling context generation"""
+
+    def test_get_styling_context_without_theme(self):
+        """Test get_styling_context without theme"""
+        import main
+        result = main.get_styling_context(None)
+        assert "Visual Style Guidelines" in result
+        assert "minimalist" in result
+
+    def test_get_styling_context_with_theme(self):
+        """Test get_styling_context with theme"""
+        import main
+        theme = {"name": "forest", "accent": "#1b5e20", "bg": "#e8f5e9"}
+        result = main.get_styling_context(theme)
+        assert "forest" in result
+        assert "#1b5e20" in result
+        assert "#e8f5e9" in result
+
+    def test_get_system_prompt_code_with_context(self):
+        """Test get_system_prompt for code notebook includes styling"""
+        import main
+        context = {"theme": {"name": "ocean", "accent": "#00796b", "bg": "#e0f2f1"}}
+        result = main.get_system_prompt("code", context)
+        assert "Visual Style Guidelines" in result
+        assert "ocean" in result
+        assert "#00796b" in result
+
+    def test_get_system_prompt_chat_no_styling(self):
+        """Test get_system_prompt for chat notebook doesn't include styling"""
+        import main
+        context = {"theme": {"name": "forest", "accent": "#1b5e20"}}
+        result = main.get_system_prompt("chat", context)
+        # Chat notebooks should not have styling guidelines
+        assert "Visual Style Guidelines" not in result
+
 
 class TestDebugEndpoints:
     """Test debug message history endpoints"""
@@ -196,6 +292,40 @@ class TestTitleGeneration:
         })
         # Should return 500 due to connection error
         assert response.status_code == 500
+
+
+class TestFilesEndpoint:
+    """Test file tree endpoint"""
+
+    def test_get_files_returns_tree(self, client):
+        """Test that /api/files returns a file tree"""
+        response = client.get("/api/files")
+        assert response.status_code == 200
+        data = response.json()
+        assert "root" in data
+        assert "tree" in data
+        assert isinstance(data["tree"], list)
+
+    def test_get_files_with_show_hidden(self, client):
+        """Test that show_hidden parameter works"""
+        response = client.get("/api/files?show_hidden=true")
+        assert response.status_code == 200
+        data = response.json()
+        assert "tree" in data
+
+    def test_file_tree_structure(self, client):
+        """Test that file tree items have correct structure"""
+        response = client.get("/api/files")
+        data = response.json()
+        # Should have at least some items (frontend, backend folders)
+        assert len(data["tree"]) > 0
+        for item in data["tree"]:
+            assert "name" in item
+            assert "type" in item
+            assert item["type"] in ["file", "folder"]
+            assert "path" in item
+            if item["type"] == "folder":
+                assert "children" in item
 
 
 class TestStaticFiles:

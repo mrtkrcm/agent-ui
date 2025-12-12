@@ -550,7 +550,8 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                 research_sub_agent_model: currentSettings.researchSubAgentModel || null,
                 research_parallel_workers: currentSettings.researchParallelWorkers || null,
                 research_max_websites: currentSettings.researchMaxWebsites || null,
-                notebook_id: tabId.toString()  // Send unique tab ID for sandbox sessions
+                notebook_id: tabId.toString(),  // Send unique tab ID for sandbox sessions
+                frontend_context: getFrontendContext()  // Dynamic context for system prompts
             })
         });
 
@@ -592,8 +593,20 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         chatContainer.scrollTop = chatContainer.scrollHeight;
 
                     } else if (data.type === 'code_start') {
-                        // Code cell starting execution
-                        createCodeCell(chatContainer, data.code, '⏳ Executing...', false);
+                        // Code cell starting execution - show with spinner
+                        createCodeCell(chatContainer, data.code, null, false, true);
+                        currentMessageEl = null;
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
+
+                    } else if (data.type === 'upload') {
+                        // File upload notification
+                        createUploadMessage(chatContainer, data.paths, data.output);
+                        currentMessageEl = null;
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
+
+                    } else if (data.type === 'download') {
+                        // File download notification
+                        createDownloadMessage(chatContainer, data.paths, data.output);
                         currentMessageEl = null;
                         chatContainer.scrollTop = chatContainer.scrollHeight;
 
@@ -788,17 +801,23 @@ function appendToMessage(messageEl, content) {
     }
 }
 
-function createCodeCell(chatContainer, code, output, isError) {
+function createSpinnerHtml() {
+    return `<div class="tool-spinner"><span></span><span></span><span></span></div>`;
+}
+
+function createCodeCell(chatContainer, code, output, isError, isExecuting = false) {
     const codeCell = document.createElement('div');
     codeCell.className = 'code-cell';
 
     let outputHtml = '';
-    if (output) {
+    if (output && !isExecuting) {
         outputHtml = `<div class="code-cell-output${isError ? ' error' : ''}">${escapeHtml(output)}</div>`;
     }
 
+    const spinnerHtml = isExecuting ? createSpinnerHtml() : '';
+
     codeCell.innerHTML = `
-        <div class="code-cell-label">CODE</div>
+        <div class="code-cell-label"><span>CODE</span>${spinnerHtml}</div>
         <div class="code-cell-code"><pre><code class="language-python">${escapeHtml(code)}</code></pre></div>
         ${outputHtml}
     `;
@@ -813,11 +832,60 @@ function createCodeCell(chatContainer, code, output, isError) {
     }
 }
 
+function createFileTransferCell(chatContainer, type, paths, output, isExecuting = false) {
+    const cell = document.createElement('div');
+    cell.className = 'action-widget';
+
+    const label = type === 'upload' ? 'UPLOAD' : 'DOWNLOAD';
+    const hasError = output && output.includes('Error:');
+
+    // Indicator: spinner while executing, checkmark when done
+    const indicatorHtml = isExecuting
+        ? `<div class="orbit-indicator"><span></span><span></span><span></span></div>`
+        : `<div class="done-indicator"></div>`;
+
+    // Format paths as list items
+    const pathsList = paths.map(p => `<li>${escapeHtml(p)}</li>`).join('');
+
+    let outputHtml = '';
+    if (output && !isExecuting) {
+        const outputClass = hasError ? 'transfer-output error' : 'transfer-output';
+        outputHtml = `<div class="${outputClass}">${escapeHtml(output)}</div>`;
+    }
+
+    cell.innerHTML = `
+        <div class="action-widget-header">
+            <span class="action-widget-type">${label}</span>
+            <div class="action-widget-bar-right">${indicatorHtml}</div>
+        </div>
+        <div class="action-widget-body">
+            <ul class="transfer-paths">${pathsList}</ul>
+            ${outputHtml}
+        </div>
+    `;
+    chatContainer.appendChild(cell);
+    return cell;
+}
+
+function createUploadMessage(chatContainer, paths, output) {
+    createFileTransferCell(chatContainer, 'upload', paths, output, false);
+}
+
+function createDownloadMessage(chatContainer, paths, output) {
+    createFileTransferCell(chatContainer, 'download', paths, output, false);
+}
+
 function updateLastCodeCell(chatContainer, output, isError, images) {
     const codeCells = chatContainer.querySelectorAll('.code-cell');
     if (codeCells.length === 0) return;
 
     const lastCell = codeCells[codeCells.length - 1];
+
+    // Remove spinner if present
+    const spinner = lastCell.querySelector('.tool-spinner');
+    if (spinner) {
+        spinner.remove();
+    }
 
     // Remove existing output if any
     const existingOutput = lastCell.querySelector('.code-cell-output');
@@ -1955,6 +2023,43 @@ function getSettings() {
     return settings;
 }
 
+// Build frontend context for API requests
+function getFrontendContext() {
+    const currentThemeName = settings.themeColor || 'forest';
+    const theme = themeColors[currentThemeName];
+
+    return {
+        theme: theme ? {
+            name: currentThemeName,
+            accent: theme.accent,
+            bg: theme.bg,
+            border: theme.border
+        } : null,
+        open_notebooks: getOpenNotebookTypes()
+    };
+}
+
+// Get list of open notebook types
+function getOpenNotebookTypes() {
+    const tabs = document.querySelectorAll('.tab[data-tab-id]');
+    const types = [];
+    tabs.forEach(tab => {
+        const tabId = tab.dataset.tabId;
+        if (tabId === '0') {
+            types.push('command');
+        } else {
+            const content = document.querySelector(`[data-content-id="${tabId}"]`);
+            if (content) {
+                const chatContainer = content.querySelector('.chat-container');
+                if (chatContainer && chatContainer.dataset.notebookType) {
+                    types.push(chatContainer.dataset.notebookType);
+                }
+            }
+        }
+    });
+    return types;
+}
+
 // Sandbox management for code notebooks
 async function startSandbox(tabId) {
     const currentSettings = getSettings();
@@ -2085,9 +2190,11 @@ if (debugBtn) {
     debugBtn.addEventListener('click', () => {
         const isOpening = !debugPanel.classList.contains('active');
 
-        // Close settings panel if open
+        // Close other panels if open
         settingsPanel.classList.remove('active');
         settingsBtn.classList.remove('active');
+        if (filesPanel) filesPanel.classList.remove('active');
+        if (filesBtn) filesBtn.classList.remove('active');
 
         // Toggle debug panel
         debugPanel.classList.toggle('active');
@@ -2178,13 +2285,16 @@ const appContainer = document.querySelector('.app-container');
 // Open settings panel when SETTINGS button is clicked
 if (settingsBtn) {
     settingsBtn.addEventListener('click', () => {
+        // Close other panels if open
+        debugPanel.classList.remove('active');
+        debugBtn.classList.remove('active');
+        if (filesPanel) filesPanel.classList.remove('active');
+        if (filesBtn) filesBtn.classList.remove('active');
+
         openSettings(); // Populate form fields with current values
         settingsPanel.classList.add('active');
         settingsBtn.classList.add('active');
         appContainer.classList.add('panel-open');
-        // Close debug panel if open
-        debugPanel.classList.remove('active');
-        debugBtn.classList.remove('active');
     });
 }
 
@@ -2194,6 +2304,213 @@ if (settingsPanelClose) {
         settingsPanel.classList.remove('active');
         settingsBtn.classList.remove('active');
         appContainer.classList.remove('panel-open');
+    });
+}
+
+
+// ============= FILES PANEL =============
+
+const filesPanel = document.getElementById('filesPanel');
+const filesPanelClose = document.getElementById('filesPanelClose');
+const filesBtn = document.getElementById('filesBtn');
+const fileTree = document.getElementById('fileTree');
+const showHiddenFiles = document.getElementById('showHiddenFiles');
+const filesRefresh = document.getElementById('filesRefresh');
+
+// Track expanded folder paths to preserve state on refresh
+let expandedPaths = new Set();
+let filesRoot = '';
+
+// Load file tree from API
+async function loadFileTree() {
+    const showHidden = showHiddenFiles?.checked || false;
+    try {
+        const response = await fetch(`/api/files?show_hidden=${showHidden}`);
+        if (response.ok) {
+            const data = await response.json();
+            filesRoot = data.root;
+            renderFileTree(data.tree, fileTree, data.root);
+        } else {
+            fileTree.innerHTML = '<div class="files-loading">Failed to load files</div>';
+        }
+    } catch (e) {
+        console.error('Failed to load file tree:', e);
+        fileTree.innerHTML = '<div class="files-loading">Failed to load files</div>';
+    }
+}
+
+// Render file tree recursively
+function renderFileTree(tree, container, rootPath) {
+    container.innerHTML = '';
+    const rootWrapper = document.createElement('div');
+    rootWrapper.className = 'file-tree-root';
+
+    // Add header with folder name
+    const header = document.createElement('div');
+    header.className = 'file-tree-header';
+    const folderName = rootPath.split('/').pop() || rootPath;
+    header.textContent = './' + folderName;
+    rootWrapper.appendChild(header);
+
+    // Container with vertical line
+    const treeContainer = document.createElement('div');
+    treeContainer.className = 'file-tree-container';
+    renderTreeItems(tree, treeContainer);
+    rootWrapper.appendChild(treeContainer);
+
+    container.appendChild(rootWrapper);
+}
+
+function renderTreeItems(tree, container) {
+    const len = tree.length;
+    for (let i = 0; i < len; i++) {
+        const item = tree[i];
+        const isLast = (i === len - 1);
+
+        const itemEl = document.createElement('div');
+        itemEl.className = `file-tree-item ${item.type}`;
+        if (isLast) itemEl.classList.add('last');
+        itemEl.dataset.path = item.path;
+
+        // Check if this folder was previously expanded
+        const wasExpanded = expandedPaths.has(item.path);
+
+        // Create the clickable line element
+        const lineEl = document.createElement('div');
+        lineEl.className = 'file-tree-line';
+        lineEl.draggable = true;
+
+        // Only folders get an icon (arrow), files get empty icon
+        const icon = item.type === 'folder' ? (wasExpanded ? '▼' : '▶') : '';
+        lineEl.innerHTML = `
+            <span class="file-tree-icon">${icon}</span>
+            <span class="file-tree-name">${item.name}</span>
+        `;
+        itemEl.appendChild(lineEl);
+
+        container.appendChild(itemEl);
+
+        // Handle folder expansion
+        if (item.type === 'folder' && item.children && item.children.length > 0) {
+            const childrenContainer = document.createElement('div');
+            childrenContainer.className = 'file-tree-children';
+            if (wasExpanded) {
+                childrenContainer.classList.add('expanded');
+                itemEl.classList.add('expanded');
+            }
+            renderTreeItems(item.children, childrenContainer);
+            itemEl.appendChild(childrenContainer);
+
+            // Use click delay to distinguish single vs double click
+            let clickTimer = null;
+            lineEl.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (clickTimer) {
+                    // Double click detected - clear timer and expand/collapse
+                    clearTimeout(clickTimer);
+                    clickTimer = null;
+                    const isExpanded = itemEl.classList.toggle('expanded');
+                    childrenContainer.classList.toggle('expanded');
+                    const iconEl = lineEl.querySelector('.file-tree-icon');
+                    if (iconEl) iconEl.textContent = isExpanded ? '▼' : '▶';
+                    if (isExpanded) {
+                        expandedPaths.add(item.path);
+                    } else {
+                        expandedPaths.delete(item.path);
+                    }
+                } else {
+                    // Single click - wait to see if it's a double click
+                    clickTimer = setTimeout(() => {
+                        clickTimer = null;
+                        insertPathIntoInput('./' + item.path);
+                        showClickFeedback(lineEl);
+                    }, 250);
+                }
+            });
+        } else if (item.type === 'file') {
+            // Single click on file inserts path
+            lineEl.addEventListener('click', (e) => {
+                e.stopPropagation();
+                insertPathIntoInput('./' + item.path);
+                showClickFeedback(lineEl);
+            });
+        }
+
+        // Drag start handler for future drag-and-drop
+        lineEl.addEventListener('dragstart', (e) => {
+            e.dataTransfer.setData('text/plain', './' + item.path);
+            e.dataTransfer.setData('application/x-file-path', './' + item.path);
+            e.dataTransfer.effectAllowed = 'copy';
+        });
+    }
+}
+
+// Helper to insert path into active input
+function insertPathIntoInput(path) {
+    const inputId = activeTabId === 0 ? 'input-command' : `input-${activeTabId}`;
+    const inputEl = document.getElementById(inputId);
+    if (inputEl) {
+        const start = inputEl.selectionStart;
+        const end = inputEl.selectionEnd;
+        const text = inputEl.value;
+        // Wrap path in backticks and add trailing space
+        const formattedPath = '`' + path + '` ';
+        inputEl.value = text.substring(0, start) + formattedPath + text.substring(end);
+        inputEl.focus();
+        inputEl.selectionStart = inputEl.selectionEnd = start + formattedPath.length;
+    }
+}
+
+// Helper to show click feedback
+function showClickFeedback(el) {
+    const originalColor = el.style.color;
+    el.style.color = 'var(--theme-accent)';
+    setTimeout(() => {
+        el.style.color = originalColor;
+    }, 300);
+}
+
+// Open files panel when FILES button is clicked
+if (filesBtn) {
+    filesBtn.addEventListener('click', () => {
+        const isOpening = !filesPanel.classList.contains('active');
+
+        // Close other panels first
+        settingsPanel.classList.remove('active');
+        settingsBtn.classList.remove('active');
+        debugPanel.classList.remove('active');
+        debugBtn.classList.remove('active');
+
+        // Toggle files panel
+        filesPanel.classList.toggle('active');
+        filesBtn.classList.toggle('active');
+
+        // Load file tree when opening
+        if (isOpening) {
+            loadFileTree();
+        }
+    });
+}
+
+// Close files panel
+if (filesPanelClose) {
+    filesPanelClose.addEventListener('click', () => {
+        filesPanel.classList.remove('active');
+        filesBtn.classList.remove('active');
+    });
+}
+
+// Refresh button
+if (filesRefresh) {
+    filesRefresh.addEventListener('click', () => {
+        loadFileTree();
+    });
+}
+
+// Show hidden files toggle
+if (showHiddenFiles) {
+    showHiddenFiles.addEventListener('change', () => {
+        loadFileTree();
     });
 }
 

@@ -88,6 +88,11 @@ Examples:
   You: Summarize the research results without using tools
 
 Be concise and helpful. Don't duplicate effort - either answer directly OR launch a notebook, not both. Answer questions about results directly without launching new notebooks.
+
+IMPORTANT guidelines when delegating to notebooks:
+- Do NOT ask notebooks to generate plots, visualizations, or artifacts unless the user explicitly requests them. Just ask for analysis/answers.
+- Do NOT ask notebooks to save or create files unless the user explicitly requests it.
+- NEVER overwrite existing files without explicit user permission.
 """,
     "agent": """You are an autonomous agent assistant specialized in breaking down and executing multi-step tasks.
 
@@ -103,24 +108,37 @@ Focus on being proactive, organized, and thorough in completing multi-step workf
 
 Your role is to:
 - Write and execute Python code to solve problems
-- Analyze data and create visualizations
+- Analyze data and answer questions
 - Debug code and explain errors
 - Break down complex tasks into executable steps
 
 You have access to a Jupyter kernel with these packages:
 pandas, matplotlib, numpy, scipy, scikit-learn, seaborn, plotly, requests, beautifulsoup4, and more.
 
-Use the execute_code tool to run Python code. The execution environment is stateful - variables and imports persist between calls.
+You have three tools available:
+- execute_code: Run Python code. The execution environment is stateful - variables and imports persist between calls.
+- upload_files: Upload files from the workspace to the execution environment for analysis. Files will be available at /home/user/<filename>. Use this when you need to analyze data files, scripts, or other files from the project.
+- download_files: Download files from the execution environment to the workspace. ONLY use this when the user explicitly asks to save/download files, or when saving files is clearly part of the task (e.g., "generate a dataset and save it"). Do NOT automatically save intermediate files, plots, or outputs unless requested.
+
+## IMPORTANT Guidelines
+
+**Only create artifacts when explicitly requested:**
+- Do NOT generate plots, charts, or visualizations unless the user explicitly asks for them
+- Do NOT save files unless the user explicitly asks to save/export/download
+- NEVER overwrite existing files without explicit user permission - always ask first or use a new filename
+- Focus on answering questions and providing analysis, not producing visual outputs by default
 
 When solving problems:
 1. Break down the task into logical steps
 2. Execute code incrementally
 3. Check outputs before proceeding
-4. Create clear visualizations when helpful
+4. Only create visualizations if explicitly requested
 
-IMPORTANT: When you generate plots/figures, they are automatically named as figure_1, figure_2, etc. The execution output will show which figures were created (e.g., "[Generated figures: figure_1, figure_2]").
+IMPORTANT: When you DO generate plots/figures (only when requested), they are automatically named as figure_1, figure_2, etc. The execution output will show which figures were created (e.g., "[Generated figures: figure_1, figure_2]").
 
-When you have completed the task, always provide a summary using the <result> tag. To include figures in your result, use self-closing figure tags like <figure_1>, <figure_2>, <figure_3> etc. (they will be replaced with actual images):
+## CRITICAL: You MUST provide a <result> tag
+
+When you have completed the task, you MUST ALWAYS provide a summary using the <result> tag. This is REQUIRED - without it, your work will not be visible in the command center. To include figures in your result (when you've created them), use self-closing figure tags like <figure_1>, <figure_2>, <figure_3> etc.:
 
 Example:
 <result>
@@ -133,7 +151,7 @@ The plot shows both functions overlaid on the same axes.
 
 IMPORTANT: Use self-closing tags like <figure_1> (NOT </figure_1> or <figure_1></figure_1>). Each tag will be replaced with the actual image.
 
-The result will be sent back to the command center with embedded images.
+The result will be sent back to the command center with embedded images. DO NOT forget the <result> tag - it is mandatory for every completed task.
 
 Focus on being precise, practical, and thorough in your coding assistance.
 """,
@@ -203,6 +221,12 @@ class Message(BaseModel):
     content: str
 
 
+class FrontendContext(BaseModel):
+    """Dynamic context from the frontend that can affect system prompts"""
+    theme: Optional[Dict] = None  # Current theme colors {name, accent, bg, etc.}
+    open_notebooks: Optional[List[str]] = None  # List of open notebook types/names
+
+
 class ChatRequest(BaseModel):
     messages: List[Message]
     notebook_type: str = "command"
@@ -216,6 +240,7 @@ class ChatRequest(BaseModel):
     research_parallel_workers: Optional[int] = None  # Number of parallel workers for research
     research_max_websites: Optional[int] = None  # Max websites to analyze per research session
     notebook_id: Optional[str] = None  # Unique notebook/tab ID for session management
+    frontend_context: Optional[FrontendContext] = None  # Dynamic context from frontend
 
 
 class TitleRequest(BaseModel):
@@ -241,7 +266,8 @@ async def stream_code_notebook(
     model: str,
     e2b_key: str,
     session_id: str,
-    tab_id: str = "default"
+    tab_id: str = "default",
+    frontend_context: Optional[Dict] = None
 ):
     """Handle code notebook with execution capabilities"""
 
@@ -264,8 +290,8 @@ async def stream_code_notebook(
         # Create OpenAI client with user's endpoint
         client = OpenAI(base_url=endpoint, api_key=token)
 
-        # Add system prompt for code notebook
-        system_prompt = SYSTEM_PROMPTS["code"]
+        # Add system prompt for code notebook (with file tree and styling context)
+        system_prompt = get_system_prompt("code", frontend_context)
         full_messages = [
             {"role": "system", "content": system_prompt}
         ] + messages
@@ -274,7 +300,7 @@ async def stream_code_notebook(
         record_api_call(tab_id, full_messages)
 
         # Stream code execution
-        for update in stream_code_execution(client, model, full_messages, sbx):
+        for update in stream_code_execution(client, model, full_messages, sbx, files_root=FILES_ROOT):
             # Forward updates to frontend
             yield f"data: {json.dumps(update)}\n\n"
 
@@ -306,7 +332,7 @@ async def stream_code_notebook(
                 yield f"data: {json.dumps({'type': 'info', 'content': 'New sandbox created. Retrying execution...'})}\n\n"
 
                 # Retry code execution with new sandbox
-                for update in stream_code_execution(client, model, full_messages, sbx):
+                for update in stream_code_execution(client, model, full_messages, sbx, files_root=FILES_ROOT):
                     yield f"data: {json.dumps(update)}\n\n"
 
             except Exception as retry_error:
@@ -347,8 +373,8 @@ async def stream_research_notebook(
         # Create OpenAI client
         client = OpenAI(base_url=endpoint, api_key=token)
 
-        # Get system prompt for research
-        system_prompt = SYSTEM_PROMPTS.get("research", "")
+        # Get system prompt for research (with file tree)
+        system_prompt = get_system_prompt("research")
 
         # Store for debugging (simplified version for research)
         full_messages = [{"role": "system", "content": system_prompt}] + messages
@@ -399,8 +425,8 @@ async def stream_command_center_notebook(
         if tab_id not in CONVERSATION_HISTORY:
             CONVERSATION_HISTORY[tab_id] = []
 
-        # Add system prompt for command center
-        system_prompt = SYSTEM_PROMPTS["command"]
+        # Add system prompt for command center (with file tree)
+        system_prompt = get_system_prompt("command")
 
         # Build full messages: system + stored history + new messages
         print(f"DEBUG: tab_id={tab_id}, incoming messages={messages}")
@@ -458,8 +484,8 @@ async def stream_chat_response(
         print(f"Messages: {len(messages)} messages")
         print(f"Token provided: {bool(token)}")
 
-        # Prepare messages with appropriate system prompt based on notebook type
-        system_prompt = SYSTEM_PROMPTS.get(notebook_type, SYSTEM_PROMPTS["command"])
+        # Prepare messages with appropriate system prompt based on notebook type (with file tree)
+        system_prompt = get_system_prompt(notebook_type)
         full_messages = [
             {"role": "system", "content": system_prompt}
         ] + messages
@@ -623,6 +649,9 @@ async def chat_stream(request: ChatRequest):
     # Get tab_id for debugging
     tab_id = request.notebook_id or "0"
 
+    # Convert frontend_context to dict if provided
+    frontend_context = request.frontend_context.model_dump() if request.frontend_context else None
+
     # Route to code execution handler for code notebooks
     if request.notebook_type == "code":
         # Use notebook_id as session key, fallback to "default" if not provided
@@ -636,7 +665,8 @@ async def chat_stream(request: ChatRequest):
                 request.model or "gpt-4",
                 request.e2b_key or "",
                 session_id,
-                tab_id
+                tab_id,
+                frontend_context
             ),
             media_type="text/event-stream",
             headers={
@@ -809,6 +839,15 @@ async def health():
 # These can be overridden via command-line arguments or set_*_file functions
 SETTINGS_FILE = os.path.join(PROJECT_ROOT, "settings.json")
 WORKSPACE_FILE = os.path.join(PROJECT_ROOT, "workspace.json")
+FILES_ROOT = PROJECT_ROOT  # Root directory for file tree
+
+# Directories/patterns to exclude from file tree
+FILES_EXCLUDE = {
+    'node_modules', '__pycache__', '.git', '.pytest_cache',
+    'env', 'venv', 'env312', '.venv', 'dist', 'build',
+    '.egg-info', '.tox', '.coverage', 'htmlcov',
+    'test-results', 'playwright-report'
+}
 
 def set_settings_file(path: str):
     """Set the settings file path (used for testing)"""
@@ -822,10 +861,11 @@ def set_workspace_file(path: str):
 
 def set_data_dir(directory: str):
     """Set the data directory containing settings.json and workspace.json"""
-    global SETTINGS_FILE, WORKSPACE_FILE
+    global SETTINGS_FILE, WORKSPACE_FILE, FILES_ROOT
     os.makedirs(directory, exist_ok=True)
     SETTINGS_FILE = os.path.join(directory, "settings.json")
     WORKSPACE_FILE = os.path.join(directory, "workspace.json")
+    FILES_ROOT = directory
 
 
 @app.get("/api/settings")
@@ -921,6 +961,129 @@ async def clear_workspace():
         return {"success": True, "workspace": default_workspace}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to clear workspace: {str(e)}")
+
+
+# ============================================
+# File Tree API
+# ============================================
+
+def build_file_tree(root_path: str, show_hidden: bool = False) -> list:
+    """Build a file tree structure from a directory"""
+    tree = []
+
+    try:
+        entries = sorted(os.listdir(root_path))
+    except PermissionError:
+        return tree
+
+    for entry in entries:
+        # Skip hidden files unless show_hidden is True
+        if entry.startswith('.') and not show_hidden:
+            continue
+
+        # Skip excluded directories
+        if entry in FILES_EXCLUDE:
+            continue
+
+        full_path = os.path.join(root_path, entry)
+        rel_path = os.path.relpath(full_path, FILES_ROOT)
+
+        if os.path.isdir(full_path):
+            children = build_file_tree(full_path, show_hidden)
+            tree.append({
+                "name": entry,
+                "type": "folder",
+                "path": rel_path,
+                "children": children
+            })
+        else:
+            tree.append({
+                "name": entry,
+                "type": "file",
+                "path": rel_path
+            })
+
+    return tree
+
+
+def format_file_tree_text(tree: list, prefix: str = "", is_last: bool = True) -> str:
+    """Format file tree as text for system prompts"""
+    lines = []
+
+    for i, item in enumerate(tree):
+        is_last_item = (i == len(tree) - 1)
+        connector = "└── " if is_last_item else "├── "
+        lines.append(f"{prefix}{connector}{item['name']}{'/' if item['type'] == 'folder' else ''}")
+
+        if item['type'] == 'folder' and item.get('children'):
+            extension = "    " if is_last_item else "│   "
+            child_text = format_file_tree_text(item['children'], prefix + extension, is_last_item)
+            if child_text:
+                lines.append(child_text)
+
+    return "\n".join(lines)
+
+
+def get_file_tree_for_prompt() -> str:
+    """Get formatted file tree text for inclusion in system prompts"""
+    tree = build_file_tree(FILES_ROOT, show_hidden=False)
+    tree_text = format_file_tree_text(tree)
+    return f"Working Directory: {FILES_ROOT}\n{tree_text}"
+
+
+def get_styling_context(theme: Optional[Dict] = None) -> str:
+    """Generate styling guidance for code notebooks based on current theme"""
+    # App style description
+    style_desc = """## Visual Style Guidelines
+The application has a minimalist, technical aesthetic with clean lines and muted colors. When generating plots or visualizations:
+- Use white/light backgrounds to match the notebook style
+- Prefer clean, simple chart styles without excessive decoration
+- Use the theme accent color as the primary color for data series
+- Use neutral grays (#666, #999, #ccc) for secondary elements, gridlines, and text
+- Use 300 DPI for all figures unless the user specifies otherwise (e.g., plt.figure(figsize=..., dpi=300) or plt.savefig(..., dpi=300))"""
+
+    if theme:
+        accent = theme.get('accent', '#1b5e20')
+        bg = theme.get('bg', '#e8f5e9')
+        name = theme.get('name', 'forest')
+        style_desc += f"""
+
+Current theme: {name}
+- Primary/accent color: {accent} (use for main data series, highlights)
+- Light background: {bg} (use for fills, light accents)
+- Keep chart backgrounds white (#ffffff) for readability"""
+
+    return style_desc
+
+
+def get_system_prompt(notebook_type: str, frontend_context: Optional[Dict] = None) -> str:
+    """Get system prompt for a notebook type with dynamic context appended"""
+    base_prompt = SYSTEM_PROMPTS.get(notebook_type, SYSTEM_PROMPTS["command"])
+    file_tree = get_file_tree_for_prompt()
+
+    # Build the full prompt with context sections
+    sections = [base_prompt, f"## Project Files\n{file_tree}"]
+
+    # Add styling context for code notebooks
+    if notebook_type == "code" and frontend_context:
+        theme = frontend_context.get('theme') if frontend_context else None
+        styling = get_styling_context(theme)
+        sections.append(styling)
+
+    return "\n\n".join(sections)
+
+
+@app.get("/api/files")
+async def get_file_tree(show_hidden: bool = False):
+    """Get file tree structure for the working directory"""
+    try:
+        tree = build_file_tree(FILES_ROOT, show_hidden)
+        return {
+            "root": FILES_ROOT,
+            "tree": tree
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to read file tree: {str(e)}")
 
 
 # ============================================

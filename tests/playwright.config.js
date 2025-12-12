@@ -29,7 +29,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `mkdir -p "${testDataDir}" && cd "${projectRoot}/backend" && python main.py --port 8766 --no-browser --data-dir "${testDataDir}"`,
+    command: `mkdir -p "${testDataDir}" && cd "${projectRoot}" && source env312/bin/activate && cd backend && python main.py --port 8766 --no-browser --data-dir "${testDataDir}"`,
     url: 'http://localhost:8766',
     reuseExistingServer: !process.env.CI,
     timeout: 30000,
