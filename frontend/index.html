@@ -6,7 +6,7 @@
     <title>Productive</title>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
-    <link rel="stylesheet" href="style.css?v=15">
+    <link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
     <div class="app-container">
@@ -155,30 +155,51 @@
         </div>
         <div class="settings-panel-body" id="settingsPanelBody">
             <div class="settings-body">
+                <!-- Providers Section -->
                 <div class="settings-section">
                     <label class="settings-label">
-                        <span class="label-text">LLM ENDPOINT</span>
-                        <span class="label-description">OpenAI-compatible API endpoint (e.g., https://api.openai.com/v1)</span>
+                        <span class="label-text">PROVIDERS</span>
+                        <span class="label-description">API endpoints for LLM services (OpenAI, local vLLM, etc.)</span>
                     </label>
-                    <input type="text" id="setting-endpoint" class="settings-input" placeholder="https://api.openai.com/v1">
+                    <div id="providers-list" class="settings-list"></div>
+                    <button type="button" class="settings-add-btn" onclick="showProviderDialog()">+ Add Provider</button>
                 </div>
 
+                <!-- Models Section -->
                 <div class="settings-section">
                     <label class="settings-label">
-                        <span class="label-text">API TOKEN (OPTIONAL)</span>
-                        <span class="label-description">Authentication token for the LLM API</span>
+                        <span class="label-text">MODELS</span>
+                        <span class="label-description">Models available from your providers</span>
                     </label>
-                    <input type="password" id="setting-token" class="settings-input" placeholder="Leave empty if not required">
+                    <div id="models-list" class="settings-list"></div>
+                    <button type="button" class="settings-add-btn" onclick="showModelDialog()">+ Add Model</button>
                 </div>
 
+                <!-- Notebook Model Selection -->
                 <div class="settings-section">
                     <label class="settings-label">
-                        <span class="label-text">MODEL</span>
-                        <span class="label-description">Default model name (e.g., gpt-4, gpt-3.5-turbo)</span>
+                        <span class="label-text">NOTEBOOK MODELS</span>
+                        <span class="label-description">Select which model to use for each notebook type</span>
                     </label>
-                    <input type="text" id="setting-model" class="settings-input" placeholder="gpt-4">
+                    <div class="notebook-models-grid">
+                        <label>COMMAND:</label>
+                        <select id="setting-notebook-command" class="settings-select"></select>
+
+                        <label>AGENT:</label>
+                        <select id="setting-notebook-agent" class="settings-select"></select>
+
+                        <label>CODE:</label>
+                        <select id="setting-notebook-code" class="settings-select"></select>
+
+                        <label>RESEARCH:</label>
+                        <select id="setting-notebook-research" class="settings-select"></select>
+
+                        <label>CHAT:</label>
+                        <select id="setting-notebook-chat" class="settings-select"></select>
+                    </div>
                 </div>
 
+                <!-- Service API Keys -->
                 <div class="settings-section">
                     <label class="settings-label">
                         <span class="label-text">E2B API KEY (OPTIONAL)</span>
@@ -195,32 +216,13 @@
                     <input type="password" id="setting-serper-key" class="settings-input" placeholder="Leave empty if not using research">
                 </div>
 
-                <div class="settings-section">
-                    <label class="settings-label">
-                        <span class="label-text">NOTEBOOK-SPECIFIC MODELS (OPTIONAL)</span>
-                        <span class="label-description">Override default model for specific notebook types</span>
-                    </label>
-                    <div style="display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: center;">
-                        <label style="font-size: 11px; color: #666;">AGENT:</label>
-                        <input type="text" id="setting-model-agent" class="settings-input" placeholder="Use default">
-
-                        <label style="font-size: 11px; color: #666;">CODE:</label>
-                        <input type="text" id="setting-model-code" class="settings-input" placeholder="Use default">
-
-                        <label style="font-size: 11px; color: #666;">RESEARCH:</label>
-                        <input type="text" id="setting-model-research" class="settings-input" placeholder="Use default">
-
-                        <label style="font-size: 11px; color: #666;">CHAT:</label>
-                        <input type="text" id="setting-model-chat" class="settings-input" placeholder="Use default">
-                    </div>
-                </div>
-
+                <!-- Research Settings -->
                 <div class="settings-section">
                     <label class="settings-label">
                         <span class="label-text">RESEARCH SUB-AGENT MODEL (OPTIONAL)</span>
-                        <span class="label-description">Smaller/faster model for analyzing individual web pages during research</span>
+                        <span class="label-description">Smaller/faster model for analyzing web pages during research</span>
                     </label>
-                    <input type="text" id="setting-research-sub-agent-model" class="settings-input" placeholder="Use research model or default">
+                    <select id="setting-research-sub-agent-model" class="settings-select"></select>
                 </div>
 
                 <div class="settings-section">
@@ -319,9 +321,68 @@
         </div>
     </div>
 
+    <!-- Provider Dialog -->
+    <div class="settings-dialog-overlay" id="provider-dialog">
+        <div class="settings-dialog">
+            <div class="settings-dialog-header">
+                <h3 id="provider-dialog-title">Add Provider</h3>
+                <button class="settings-dialog-close" onclick="hideProviderDialog()">×</button>
+            </div>
+            <div class="settings-dialog-body">
+                <div class="dialog-field">
+                    <label class="dialog-label">NAME</label>
+                    <input type="text" id="provider-name" class="settings-input" placeholder="e.g., OpenAI, Local vLLM">
+                </div>
+                <div class="dialog-field">
+                    <label class="dialog-label">ENDPOINT</label>
+                    <input type="text" id="provider-endpoint" class="settings-input" placeholder="e.g., https://api.openai.com/v1">
+                </div>
+                <div class="dialog-field">
+                    <label class="dialog-label">API TOKEN</label>
+                    <input type="password" id="provider-token" class="settings-input" placeholder="sk-...">
+                </div>
+            </div>
+            <div class="settings-dialog-actions">
+                <button class="settings-save-btn" onclick="saveProviderFromDialog()">SAVE</button>
+                <button class="settings-cancel-btn" onclick="hideProviderDialog()">CANCEL</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Model Dialog -->
+    <div class="settings-dialog-overlay" id="model-dialog">
+        <div class="settings-dialog">
+            <div class="settings-dialog-header">
+                <h3 id="model-dialog-title">Add Model</h3>
+                <button class="settings-dialog-close" onclick="hideModelDialog()">×</button>
+            </div>
+            <div class="settings-dialog-body">
+                <div class="dialog-field">
+                    <label class="dialog-label">DISPLAY NAME</label>
+                    <input type="text" id="model-name" class="settings-input" placeholder="e.g., GPT-4o, Claude 3.5">
+                </div>
+                <div class="dialog-field">
+                    <label class="dialog-label">PROVIDER</label>
+                    <select id="model-provider" class="settings-select">
+                        <option value="">-- Select Provider --</option>
+                    </select>
+                </div>
+                <div class="dialog-field">
+                    <label class="dialog-label">MODEL ID</label>
+                    <input type="text" id="model-model-id" class="settings-input" placeholder="e.g., gpt-4o, claude-3-5-sonnet-20241022">
+                    <span class="dialog-hint">The exact model identifier used in API calls</span>
+                </div>
+            </div>
+            <div class="settings-dialog-actions">
+                <button class="settings-save-btn" onclick="saveModelFromDialog()">SAVE</button>
+                <button class="settings-cancel-btn" onclick="hideModelDialog()">CANCEL</button>
+            </div>
+        </div>
+    </div>
+
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-python.min.js"></script>
-    <script src="research-ui.js?v=15"></script>
-    <script src="script.js?v=15"></script>
+    <script src="research-ui.js?v=16"></script>
+    <script src="script.js?v=16"></script>
 </body>
 </html>

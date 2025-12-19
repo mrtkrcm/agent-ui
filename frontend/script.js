@@ -2,17 +2,27 @@
 let tabCounter = 1;
 let activeTabId = 0;
 let settings = {
-    endpoint: 'https://api.openai.com/v1',
-    token: '',
-    model: 'gpt-4',
-    e2bKey: '',
-    serperKey: '',
-    models: {
+    // New provider/model structure
+    providers: {},  // providerId -> {name, endpoint, token}
+    models: {},     // modelId -> {name, providerId, modelId (API model string)}
+    notebooks: {    // notebook type -> modelId
+        command: '',
         agent: '',
         code: '',
         research: '',
         chat: ''
-    }
+    },
+    // Service API keys
+    e2bKey: '',
+    serperKey: '',
+    // Research settings
+    researchSubAgentModel: '',
+    researchParallelWorkers: null,
+    researchMaxWebsites: null,
+    // UI settings
+    themeColor: 'forest',
+    // Schema version for migrations
+    settingsVersion: 2
 };
 
 // Track action widgets for result updates (maps tabId -> widget element)
@@ -526,12 +536,36 @@ function getConversationHistory(chatContainer) {
 async function streamChatResponse(messages, chatContainer, notebookType, tabId) {
     const currentSettings = getSettings();
     const backendEndpoint = '/api';
-    const llmEndpoint = currentSettings.endpoint || 'https://api.openai.com/v1';
 
-    // Determine which model to use
-    let modelToUse = currentSettings.model || 'gpt-4';
-    if (notebookType && currentSettings.models && currentSettings.models[notebookType]) {
-        modelToUse = currentSettings.models[notebookType];
+    // Resolve model configuration for this notebook type
+    let modelConfig = resolveModelConfig(notebookType);
+    if (!modelConfig) {
+        modelConfig = getDefaultModelConfig();
+    }
+
+    if (!modelConfig) {
+        // No models configured - show error
+        const errorDiv = document.createElement('div');
+        errorDiv.className = 'message assistant error';
+        errorDiv.innerHTML = `<div class="assistant-content">No models configured. Please open Settings and add a provider and model.</div>`;
+        chatContainer.appendChild(errorDiv);
+        return;
+    }
+
+    // Resolve research sub-agent model if configured
+    let researchSubAgentConfig = null;
+    if (currentSettings.researchSubAgentModel) {
+        const subAgentModel = currentSettings.models?.[currentSettings.researchSubAgentModel];
+        if (subAgentModel) {
+            const subAgentProvider = currentSettings.providers?.[subAgentModel.providerId];
+            if (subAgentProvider) {
+                researchSubAgentConfig = {
+                    endpoint: subAgentProvider.endpoint,
+                    token: subAgentProvider.token,
+                    model: subAgentModel.modelId
+                };
+            }
+        }
     }
 
     try {
@@ -542,12 +576,14 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                 messages: messages,
                 notebook_type: notebookType,
                 stream: true,
-                endpoint: llmEndpoint,
-                token: currentSettings.token || null,
-                model: modelToUse,
+                endpoint: modelConfig.endpoint,
+                token: modelConfig.token || null,
+                model: modelConfig.model,
                 e2b_key: currentSettings.e2bKey || null,
                 serper_key: currentSettings.serperKey || null,
-                research_sub_agent_model: currentSettings.researchSubAgentModel || null,
+                research_sub_agent_model: researchSubAgentConfig?.model || null,
+                research_sub_agent_endpoint: researchSubAgentConfig?.endpoint || null,
+                research_sub_agent_token: researchSubAgentConfig?.token || null,
                 research_parallel_workers: currentSettings.researchParallelWorkers || null,
                 research_max_websites: currentSettings.researchMaxWebsites || null,
                 notebook_id: tabId.toString(),  // Send unique tab ID for sandbox sessions
@@ -729,6 +765,11 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         currentMessageEl = null;
 
                     } else if (data.type === 'done') {
+                        // Reset research state when research notebook completes
+                        if (notebookType === 'research' && typeof resetResearchState === 'function') {
+                            resetResearchState();
+                        }
+
                         // Check for action tokens in regular notebooks (legacy support)
                         if (fullResponse) {
                             const actionMatch = fullResponse.match(/<action:(agent|code|research|chat)>([\s\S]*?)<\/action>/i);
@@ -1798,49 +1839,411 @@ function saveWorkspaceDebounced() {
 // Settings management
 // ============================================
 
+// Migrate old settings format (v1) to new format (v2)
+function migrateSettings(oldSettings) {
+    // Already migrated or new format
+    if (oldSettings.settingsVersion >= 2) {
+        return oldSettings;
+    }
+
+    console.log('Migrating settings from v1 to v2...');
+
+    const newSettings = {
+        providers: {},
+        models: {},
+        notebooks: {
+            command: '',
+            agent: '',
+            code: '',
+            research: '',
+            chat: ''
+        },
+        e2bKey: oldSettings.e2bKey || '',
+        serperKey: oldSettings.serperKey || '',
+        researchSubAgentModel: oldSettings.researchSubAgentModel || '',
+        researchParallelWorkers: oldSettings.researchParallelWorkers || null,
+        researchMaxWebsites: oldSettings.researchMaxWebsites || null,
+        themeColor: oldSettings.themeColor || 'forest',
+        settingsVersion: 2
+    };
+
+    // Create a default provider from old endpoint/token if they exist
+    if (oldSettings.endpoint) {
+        const providerId = 'provider_default';
+        newSettings.providers[providerId] = {
+            name: 'Default',
+            endpoint: oldSettings.endpoint,
+            token: oldSettings.token || ''
+        };
+
+        // Create a default model if old model exists
+        if (oldSettings.model) {
+            const modelId = 'model_default';
+            newSettings.models[modelId] = {
+                name: oldSettings.model,
+                providerId: providerId,
+                modelId: oldSettings.model
+            };
+
+            // Set as default for all notebooks
+            newSettings.notebooks.command = modelId;
+            newSettings.notebooks.agent = modelId;
+            newSettings.notebooks.code = modelId;
+            newSettings.notebooks.research = modelId;
+            newSettings.notebooks.chat = modelId;
+        }
+
+        // Migrate notebook-specific models if they existed
+        const oldModels = oldSettings.models || {};
+        const notebookTypes = ['agent', 'code', 'research', 'chat'];
+        notebookTypes.forEach(type => {
+            if (oldModels[type]) {
+                const specificModelId = `model_${type}`;
+                newSettings.models[specificModelId] = {
+                    name: `${type.charAt(0).toUpperCase() + type.slice(1)} - ${oldModels[type]}`,
+                    providerId: providerId,
+                    modelId: oldModels[type]
+                };
+                newSettings.notebooks[type] = specificModelId;
+            }
+        });
+    }
+
+    console.log('Settings migrated:', newSettings);
+    return newSettings;
+}
+
 async function loadSettings() {
+    let loadedSettings = null;
+
     // Try to load from backend API (file-based) first
     try {
         const response = await fetch('/api/settings');
         if (response.ok) {
-            const fileSettings = await response.json();
-            console.log('Settings loaded from file:', fileSettings);
-            settings = { ...settings, ...fileSettings };
-            return;
+            loadedSettings = await response.json();
+            console.log('Settings loaded from file:', loadedSettings);
         }
     } catch (e) {
         console.log('Could not load settings from backend, falling back to localStorage');
     }
 
     // Fallback to localStorage if backend is unavailable
-    const savedSettings = localStorage.getItem('productive_settings');
-    console.log('Loading settings from localStorage:', savedSettings ? 'found' : 'not found');
-    if (savedSettings) {
-        try {
-            settings = JSON.parse(savedSettings);
-            console.log('Settings loaded from localStorage:', settings);
-        } catch (e) {
-            console.error('Failed to parse settings:', e);
+    if (!loadedSettings) {
+        const savedSettings = localStorage.getItem('productive_settings');
+        console.log('Loading settings from localStorage:', savedSettings ? 'found' : 'not found');
+        if (savedSettings) {
+            try {
+                loadedSettings = JSON.parse(savedSettings);
+                console.log('Settings loaded from localStorage:', loadedSettings);
+            } catch (e) {
+                console.error('Failed to parse settings:', e);
+            }
         }
+    }
+
+    if (loadedSettings) {
+        // Migrate if needed
+        if (!loadedSettings.settingsVersion || loadedSettings.settingsVersion < 2) {
+            loadedSettings = migrateSettings(loadedSettings);
+            // Save migrated settings
+            try {
+                await fetch('/api/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(loadedSettings)
+                });
+                console.log('Migrated settings saved to file');
+            } catch (e) {
+                console.log('Could not save migrated settings to file');
+            }
+        }
+        settings = { ...settings, ...loadedSettings };
     } else {
         console.log('Using default settings:', settings);
     }
 }
 
+// Generate unique ID for providers/models
+function generateId(prefix) {
+    return `${prefix}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+}
+
+// Render providers list in settings
+function renderProvidersList() {
+    const container = document.getElementById('providers-list');
+    if (!container) return;
+
+    const providers = settings.providers || {};
+    let html = '';
+
+    Object.entries(providers).forEach(([id, provider]) => {
+        html += `
+            <div class="provider-item" data-provider-id="${id}">
+                <div class="provider-info">
+                    <span class="provider-name">${escapeHtml(provider.name)}</span>
+                    <span class="provider-endpoint">${escapeHtml(provider.endpoint)}</span>
+                </div>
+                <div class="provider-actions">
+                    <button class="provider-edit-btn" onclick="editProvider('${id}')" title="Edit">✎</button>
+                    <button class="provider-delete-btn" onclick="deleteProvider('${id}')" title="Delete">×</button>
+                </div>
+            </div>
+        `;
+    });
+
+    if (Object.keys(providers).length === 0) {
+        html = '<div class="empty-list">No providers configured. Add one to get started.</div>';
+    }
+
+    container.innerHTML = html;
+}
+
+// Render models list in settings
+function renderModelsList() {
+    const container = document.getElementById('models-list');
+    if (!container) return;
+
+    const models = settings.models || {};
+    const providers = settings.providers || {};
+    let html = '';
+
+    Object.entries(models).forEach(([id, model]) => {
+        const provider = providers[model.providerId];
+        const providerName = provider ? provider.name : 'Unknown';
+        html += `
+            <div class="model-item" data-model-id="${id}">
+                <div class="model-info">
+                    <span class="model-name">${escapeHtml(model.name)}</span>
+                    <span class="model-details">${escapeHtml(model.modelId)} @ ${escapeHtml(providerName)}</span>
+                </div>
+                <div class="model-actions">
+                    <button class="model-edit-btn" onclick="editModel('${id}')" title="Edit">✎</button>
+                    <button class="model-delete-btn" onclick="deleteModel('${id}')" title="Delete">×</button>
+                </div>
+            </div>
+        `;
+    });
+
+    if (Object.keys(models).length === 0) {
+        html = '<div class="empty-list">No models configured. Add a provider first, then add models.</div>';
+    }
+
+    container.innerHTML = html;
+}
+
+// Populate model dropdowns for notebook selection
+function populateModelDropdowns() {
+    const models = settings.models || {};
+    const notebooks = settings.notebooks || {};
+
+    const dropdownIds = [
+        'setting-notebook-command',
+        'setting-notebook-agent',
+        'setting-notebook-code',
+        'setting-notebook-research',
+        'setting-notebook-chat',
+        'setting-research-sub-agent-model'
+    ];
+
+    dropdownIds.forEach(dropdownId => {
+        const dropdown = document.getElementById(dropdownId);
+        if (!dropdown) return;
+
+        // Preserve current selection
+        const currentValue = dropdown.value;
+
+        // Clear and rebuild options
+        dropdown.innerHTML = '<option value="">-- Select Model --</option>';
+
+        Object.entries(models).forEach(([id, model]) => {
+            const option = document.createElement('option');
+            option.value = id;
+            option.textContent = `${model.name} (${model.modelId})`;
+            dropdown.appendChild(option);
+        });
+
+        // Restore selection
+        if (currentValue && models[currentValue]) {
+            dropdown.value = currentValue;
+        }
+    });
+
+    // Set values from settings
+    const commandDropdown = document.getElementById('setting-notebook-command');
+    const agentDropdown = document.getElementById('setting-notebook-agent');
+    const codeDropdown = document.getElementById('setting-notebook-code');
+    const researchDropdown = document.getElementById('setting-notebook-research');
+    const chatDropdown = document.getElementById('setting-notebook-chat');
+    const subAgentDropdown = document.getElementById('setting-research-sub-agent-model');
+
+    if (commandDropdown) commandDropdown.value = notebooks.command || '';
+    if (agentDropdown) agentDropdown.value = notebooks.agent || '';
+    if (codeDropdown) codeDropdown.value = notebooks.code || '';
+    if (researchDropdown) researchDropdown.value = notebooks.research || '';
+    if (chatDropdown) chatDropdown.value = notebooks.chat || '';
+    if (subAgentDropdown) subAgentDropdown.value = settings.researchSubAgentModel || '';
+}
+
+// Show add/edit provider dialog
+function showProviderDialog(providerId = null) {
+    const isEdit = !!providerId;
+    const provider = isEdit ? settings.providers[providerId] : { name: '', endpoint: '', token: '' };
+
+    const dialog = document.getElementById('provider-dialog');
+    const title = document.getElementById('provider-dialog-title');
+    const nameInput = document.getElementById('provider-name');
+    const endpointInput = document.getElementById('provider-endpoint');
+    const tokenInput = document.getElementById('provider-token');
+
+    title.textContent = isEdit ? 'Edit Provider' : 'Add Provider';
+    nameInput.value = provider.name;
+    endpointInput.value = provider.endpoint;
+    tokenInput.value = provider.token;
+
+    dialog.dataset.providerId = providerId || '';
+    dialog.classList.add('active');
+}
+
+// Hide provider dialog
+function hideProviderDialog() {
+    const dialog = document.getElementById('provider-dialog');
+    dialog.classList.remove('active');
+}
+
+// Save provider from dialog
+function saveProviderFromDialog() {
+    const dialog = document.getElementById('provider-dialog');
+    const providerId = dialog.dataset.providerId || generateId('provider');
+    const name = document.getElementById('provider-name').value.trim();
+    const endpoint = document.getElementById('provider-endpoint').value.trim();
+    const token = document.getElementById('provider-token').value.trim();
+
+    if (!name || !endpoint) {
+        alert('Provider name and endpoint are required');
+        return;
+    }
+
+    settings.providers[providerId] = { name, endpoint, token };
+    hideProviderDialog();
+    renderProvidersList();
+    populateModelDropdowns();
+}
+
+// Edit provider
+function editProvider(providerId) {
+    showProviderDialog(providerId);
+}
+
+// Delete provider
+function deleteProvider(providerId) {
+    // Check if any models use this provider
+    const modelsUsingProvider = Object.entries(settings.models || {})
+        .filter(([_, model]) => model.providerId === providerId);
+
+    if (modelsUsingProvider.length > 0) {
+        alert(`Cannot delete provider. ${modelsUsingProvider.length} model(s) are using it.`);
+        return;
+    }
+
+    if (confirm('Delete this provider?')) {
+        delete settings.providers[providerId];
+        renderProvidersList();
+    }
+}
+
+// Show add/edit model dialog
+function showModelDialog(modelId = null) {
+    const isEdit = !!modelId;
+    const model = isEdit ? settings.models[modelId] : { name: '', providerId: '', modelId: '' };
+
+    const dialog = document.getElementById('model-dialog');
+    const title = document.getElementById('model-dialog-title');
+    const nameInput = document.getElementById('model-name');
+    const providerSelect = document.getElementById('model-provider');
+    const modelIdInput = document.getElementById('model-model-id');
+
+    title.textContent = isEdit ? 'Edit Model' : 'Add Model';
+    nameInput.value = model.name;
+    modelIdInput.value = model.modelId;
+
+    // Populate provider dropdown
+    providerSelect.innerHTML = '<option value="">-- Select Provider --</option>';
+    Object.entries(settings.providers || {}).forEach(([id, provider]) => {
+        const option = document.createElement('option');
+        option.value = id;
+        option.textContent = provider.name;
+        if (id === model.providerId) option.selected = true;
+        providerSelect.appendChild(option);
+    });
+
+    dialog.dataset.modelId = modelId || '';
+    dialog.classList.add('active');
+}
+
+// Hide model dialog
+function hideModelDialog() {
+    const dialog = document.getElementById('model-dialog');
+    dialog.classList.remove('active');
+}
+
+// Save model from dialog
+function saveModelFromDialog() {
+    const dialog = document.getElementById('model-dialog');
+    const modelId = dialog.dataset.modelId || generateId('model');
+    const name = document.getElementById('model-name').value.trim();
+    const providerId = document.getElementById('model-provider').value;
+    const apiModelId = document.getElementById('model-model-id').value.trim();
+
+    if (!name || !providerId || !apiModelId) {
+        alert('All fields are required');
+        return;
+    }
+
+    settings.models[modelId] = { name, providerId, modelId: apiModelId };
+    hideModelDialog();
+    renderModelsList();
+    populateModelDropdowns();
+}
+
+// Edit model
+function editModel(modelId) {
+    showModelDialog(modelId);
+}
+
+// Delete model
+function deleteModel(modelId) {
+    // Check if any notebooks use this model
+    const notebooksUsingModel = Object.entries(settings.notebooks || {})
+        .filter(([_, mid]) => mid === modelId);
+
+    if (notebooksUsingModel.length > 0) {
+        const warning = `This model is used by: ${notebooksUsingModel.map(([t]) => t).join(', ')}. Delete anyway?`;
+        if (!confirm(warning)) return;
+
+        // Clear the notebook assignments
+        notebooksUsingModel.forEach(([type]) => {
+            settings.notebooks[type] = '';
+        });
+    } else if (!confirm('Delete this model?')) {
+        return;
+    }
+
+    delete settings.models[modelId];
+    renderModelsList();
+    populateModelDropdowns();
+}
+
 function openSettings() {
-    // Populate the settings form
-    document.getElementById('setting-endpoint').value = settings.endpoint || '';
-    document.getElementById('setting-token').value = settings.token || '';
-    document.getElementById('setting-model').value = settings.model || 'gpt-4';
+    // Render providers and models lists
+    renderProvidersList();
+    renderModelsList();
+    populateModelDropdowns();
+
+    // Populate service keys
     document.getElementById('setting-e2b-key').value = settings.e2bKey || '';
     document.getElementById('setting-serper-key').value = settings.serperKey || '';
 
-    // Populate notebook-specific models
-    document.getElementById('setting-model-agent').value = settings.models?.agent || '';
-    document.getElementById('setting-model-code').value = settings.models?.code || '';
-    document.getElementById('setting-model-research').value = settings.models?.research || '';
-    document.getElementById('setting-model-chat').value = settings.models?.chat || '';
-    document.getElementById('setting-research-sub-agent-model').value = settings.researchSubAgentModel || '';
+    // Populate research settings
     document.getElementById('setting-research-parallel-workers').value = settings.researchParallelWorkers || '';
     document.getElementById('setting-research-max-websites').value = settings.researchMaxWebsites || '';
 
@@ -1866,51 +2269,47 @@ function openSettings() {
 }
 
 async function saveSettings() {
-    // Get values from form
-    const endpoint = document.getElementById('setting-endpoint').value.trim();
-    const token = document.getElementById('setting-token').value.trim();
-    const model = document.getElementById('setting-model').value.trim();
+    // Get notebook model selections from dropdowns
+    const commandModel = document.getElementById('setting-notebook-command')?.value || '';
+    const agentModel = document.getElementById('setting-notebook-agent')?.value || '';
+    const codeModel = document.getElementById('setting-notebook-code')?.value || '';
+    const researchModel = document.getElementById('setting-notebook-research')?.value || '';
+    const chatModel = document.getElementById('setting-notebook-chat')?.value || '';
+    const researchSubAgentModel = document.getElementById('setting-research-sub-agent-model')?.value || '';
+
+    // Get other settings
     const e2bKey = document.getElementById('setting-e2b-key').value.trim();
     const serperKey = document.getElementById('setting-serper-key').value.trim();
-
-    // Get notebook-specific models
-    const modelAgent = document.getElementById('setting-model-agent').value.trim();
-    const modelCode = document.getElementById('setting-model-code').value.trim();
-    const modelResearch = document.getElementById('setting-model-research').value.trim();
-    const modelChat = document.getElementById('setting-model-chat').value.trim();
-    const researchSubAgentModel = document.getElementById('setting-research-sub-agent-model').value.trim();
     const researchParallelWorkers = document.getElementById('setting-research-parallel-workers').value.trim();
     const researchMaxWebsites = document.getElementById('setting-research-max-websites').value.trim();
     const themeColor = document.getElementById('setting-theme-color').value || 'forest';
 
-    // Validate endpoint
-    if (!endpoint) {
-        showSettingsStatus('LLM Endpoint is required', 'error');
+    // Validate: at least one provider and one model should exist
+    if (Object.keys(settings.providers || {}).length === 0) {
+        showSettingsStatus('Please add at least one provider', 'error');
         return;
     }
 
-    // Validate model
-    if (!model) {
-        showSettingsStatus('Model name is required', 'error');
+    if (Object.keys(settings.models || {}).length === 0) {
+        showSettingsStatus('Please add at least one model', 'error');
         return;
     }
 
     // Update settings
-    settings.endpoint = endpoint;
-    settings.token = token;
-    settings.model = model;
+    settings.notebooks = {
+        command: commandModel,
+        agent: agentModel,
+        code: codeModel,
+        research: researchModel,
+        chat: chatModel
+    };
     settings.e2bKey = e2bKey;
     settings.serperKey = serperKey;
     settings.researchSubAgentModel = researchSubAgentModel;
     settings.researchParallelWorkers = researchParallelWorkers ? parseInt(researchParallelWorkers) : null;
     settings.researchMaxWebsites = researchMaxWebsites ? parseInt(researchMaxWebsites) : null;
     settings.themeColor = themeColor;
-    settings.models = {
-        agent: modelAgent,
-        code: modelCode,
-        research: modelResearch,
-        chat: modelChat
-    };
+    settings.settingsVersion = 2;
 
     // Save to backend API (file-based) first
     try {
@@ -2021,6 +2420,42 @@ function applyTheme(themeName) {
 // Export settings for use in API calls
 function getSettings() {
     return settings;
+}
+
+// Resolve model configuration for a notebook type
+// Returns { endpoint, token, model } or null if not configured
+function resolveModelConfig(notebookType) {
+    const modelId = settings.notebooks?.[notebookType];
+    if (!modelId) return null;
+
+    const model = settings.models?.[modelId];
+    if (!model) return null;
+
+    const provider = settings.providers?.[model.providerId];
+    if (!provider) return null;
+
+    return {
+        endpoint: provider.endpoint,
+        token: provider.token,
+        model: model.modelId
+    };
+}
+
+// Get first available model config as fallback
+function getDefaultModelConfig() {
+    const modelIds = Object.keys(settings.models || {});
+    if (modelIds.length === 0) return null;
+
+    const modelId = modelIds[0];
+    const model = settings.models[modelId];
+    const provider = settings.providers?.[model.providerId];
+    if (!provider) return null;
+
+    return {
+        endpoint: provider.endpoint,
+        token: provider.token,
+        model: model.modelId
+    };
 }
 
 // Build frontend context for API requests

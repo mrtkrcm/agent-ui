@@ -8,7 +8,17 @@ let showIrrelevant = false;  // Toggle state
 function getOrCreateResearchContainer(chatContainer) {
     // Check if container exists and is in the DOM
     if (researchContainer && chatContainer.contains(researchContainer)) {
+        console.log('[research-ui] getOrCreateResearchContainer: reusing existing container');
         return researchContainer;
+    }
+
+    // If container exists but in a different chatContainer, we need a new one
+    // This happens when switching between research tabs
+    if (researchContainer) {
+        console.log('[research-ui] getOrCreateResearchContainer: container exists but not in current chatContainer, creating new');
+        // Reset state since we're starting fresh in a new container
+        queryData = {};
+        currentQueries = [];
     }
 
     // Create new container
@@ -32,7 +42,7 @@ function getOrCreateResearchContainer(chatContainer) {
     `;
     chatContainer.appendChild(researchContainer);
 
-    console.log('Created research container with header:', researchContainer.querySelector('.research-header'));
+    console.log('[research-ui] getOrCreateResearchContainer: created new container');
     return researchContainer;
 }
 
@@ -41,12 +51,18 @@ function createStatusMessage(chatContainer, message) {
 }
 
 function createQueriesMessage(chatContainer, queries, iteration) {
-    currentQueries = queries;
-    queryData = {};  // Reset
+    // Calculate the starting index for new queries (accumulate, don't reset)
+    const startIdx = currentQueries.length;
 
-    // Initialize query data
+    console.log('[research-ui] createQueriesMessage:', { queries, iteration, startIdx, existingQueries: currentQueries.length });
+
+    // Append new queries to existing list
+    currentQueries = currentQueries.concat(queries);
+
+    // Initialize query data for new queries only
     queries.forEach((query, idx) => {
-        queryData[idx] = {
+        const globalIdx = startIdx + idx;
+        queryData[globalIdx] = {
             query: query,
             sources: [],
             stats: { relevant: 0, irrelevant: 0, error: 0 }
@@ -62,15 +78,16 @@ function createQueriesMessage(chatContainer, queries, iteration) {
         checkbox.checked = showIrrelevant;
     }
 
-    // Create tree structure
+    // Re-render full tree with all accumulated queries
     let html = '';
-    queries.forEach((query, idx) => {
-        const isLast = idx === queries.length - 1;
+    currentQueries.forEach((query, idx) => {
+        const isLast = idx === currentQueries.length - 1;
+        const stats = queryData[idx]?.stats || { relevant: 0, irrelevant: 0, error: 0 };
         html += `
             <div class="query-tree ${isLast ? 'last' : ''}" id="query-group-${idx}">
                 <div class="query-node">
                     <span class="query-text">${escapeHtml(query)}</span>
-                    <span class="query-stats" id="query-stats-${idx}">0 relevant / 0 not relevant / 0 failed</span>
+                    <span class="query-stats" id="query-stats-${idx}">${stats.relevant} relevant / ${stats.irrelevant} not relevant / ${stats.error} failed</span>
                 </div>
                 <div class="query-sources-tree" id="query-sources-${idx}"></div>
             </div>
@@ -78,6 +95,11 @@ function createQueriesMessage(chatContainer, queries, iteration) {
     });
 
     treeContainer.innerHTML = html;
+
+    // Re-render sources for existing queries (they got wiped by innerHTML)
+    Object.keys(queryData).forEach(queryIdx => {
+        renderQuerySources(parseInt(queryIdx));
+    });
 }
 
 function createSourceMessage(chatContainer, data) {
@@ -85,21 +107,75 @@ function createSourceMessage(chatContainer, data) {
 
     const queryIdx = data.query_index;
 
+    console.log('[research-ui] createSourceMessage:', { queryIdx, title: data.title, is_relevant: data.is_relevant });
+
+    // Skip browse_webpage results with query_index -1 (they don't belong to a query group)
+    // Or we could create a special "Browse" group for them
+    if (queryIdx < 0) {
+        // For now, skip browse results in the query tree
+        // They're still tracked in findings on the backend
+        return;
+    }
+
     // Store source data
     if (!queryData[queryIdx]) {
+        // This can happen if source arrives before queries event (shouldn't normally happen)
+        // or if there's a query_index mismatch
+        console.log('[research-ui] Creating queryData for index', queryIdx);
         queryData[queryIdx] = {
             query: data.query_text,
             sources: [],
             stats: { relevant: 0, irrelevant: 0, error: 0 }
         };
+
+        // Also need to add to currentQueries and re-render if this is a new query
+        if (!currentQueries[queryIdx]) {
+            // Expand currentQueries array if needed
+            while (currentQueries.length <= queryIdx) {
+                currentQueries.push(null);
+            }
+            currentQueries[queryIdx] = data.query_text;
+
+            // Re-render the query tree to include this new query
+            const container = getOrCreateResearchContainer(chatContainer);
+            const treeContainer = container.querySelector('.queries-tree-container');
+            if (treeContainer) {
+                renderFullQueryTree(treeContainer);
+            }
+        }
     }
 
     queryData[queryIdx].sources.push(data);
+    console.log('[research-ui] queryData[' + queryIdx + '].sources now has', queryData[queryIdx].sources.length, 'items');
 
-    // Update display if relevant or if showing irrelevant
-    if (data.is_relevant || showIrrelevant) {
-        renderQuerySources(queryIdx);
-    }
+    // Always render sources (DR-TULU considers all results relevant)
+    renderQuerySources(queryIdx);
+}
+
+function renderFullQueryTree(treeContainer) {
+    // Re-render the full query tree
+    let html = '';
+    currentQueries.forEach((query, idx) => {
+        if (!query) return;  // Skip null entries
+        const isLast = idx === currentQueries.length - 1;
+        const stats = queryData[idx]?.stats || { relevant: 0, irrelevant: 0, error: 0 };
+        html += `
+            <div class="query-tree ${isLast ? 'last' : ''}" id="query-group-${idx}">
+                <div class="query-node">
+                    <span class="query-text">${escapeHtml(query)}</span>
+                    <span class="query-stats" id="query-stats-${idx}">${stats.relevant} relevant / ${stats.irrelevant} not relevant / ${stats.error} failed</span>
+                </div>
+                <div class="query-sources-tree" id="query-sources-${idx}"></div>
+            </div>
+        `;
+    });
+
+    treeContainer.innerHTML = html;
+
+    // Re-render sources for all queries
+    Object.keys(queryData).forEach(queryIdx => {
+        renderQuerySources(parseInt(queryIdx));
+    });
 }
 
 function updateQueryStats(queryIdx, stats) {
@@ -122,12 +198,16 @@ function updateQueryStats(queryIdx, stats) {
 
 function renderQuerySources(queryIdx) {
     const sourcesContainer = document.getElementById(`query-sources-${queryIdx}`);
+    console.log('[research-ui] renderQuerySources:', { queryIdx, containerFound: !!sourcesContainer, hasData: !!queryData[queryIdx] });
+
     if (!sourcesContainer || !queryData[queryIdx]) return;
 
     const sources = queryData[queryIdx].sources;
 
     // Filter sources based on toggle
     const visibleSources = showIrrelevant ? sources : sources.filter(s => s.is_relevant);
+
+    console.log('[research-ui] renderQuerySources:', { totalSources: sources.length, visibleSources: visibleSources.length, showIrrelevant });
 
     if (visibleSources.length === 0) {
         sourcesContainer.innerHTML = '';
@@ -235,10 +315,18 @@ function createReportMessage(chatContainer, content, sourcesCount, websitesVisit
     // Mark research as complete
     if (researchContainer) {
         const header = researchContainer.querySelector('.research-title');
-        header.textContent = `Research complete - ${sourcesCount} sources`;
+        if (header) {
+            header.textContent = `Research complete - ${sourcesCount} sources`;
+        }
     }
 
     // Reset for next research
+    resetResearchState();
+}
+
+function resetResearchState() {
+    // Reset all research state for next research session
+    console.log('[research-ui] resetResearchState called, clearing', currentQueries.length, 'queries and', Object.keys(queryData).length, 'query data entries');
     researchContainer = null;
     queryData = {};
     currentQueries = [];

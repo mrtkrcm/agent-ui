@@ -204,7 +204,8 @@ def stream_research(
     max_websites: int = 50,
     system_prompt: str = "",
     sub_agent_model: Optional[str] = None,
-    parallel_workers: int = 8
+    parallel_workers: int = 8,
+    sub_agent_client=None  # Optional separate client for sub-agent
 ):
     """
     Stream deep research results with progress updates
@@ -212,6 +213,7 @@ def stream_research(
     Args:
         sub_agent_model: Smaller/faster model for analyzing individual web pages. If None, uses main model.
         parallel_workers: Number of parallel workers for extract+analyze operations
+        sub_agent_client: Optional separate OpenAI client for sub-agent (if using different endpoint)
 
     Yields:
         dict: Updates with type 'progress', 'source', 'query_stats', 'report', 'result', 'result_preview', 'done', or 'error'
@@ -224,8 +226,9 @@ def stream_research(
     websites_visited = 0
     iteration = 0
 
-    # Use sub-agent model for analysis if provided, otherwise use main model
+    # Use sub-agent model/client for analysis if provided, otherwise use main
     analysis_model = sub_agent_model if sub_agent_model else model
+    analysis_client = sub_agent_client if sub_agent_client else client
 
     yield {
         "type": "status",
@@ -309,8 +312,8 @@ def stream_research(
                         'error_message': "Content extraction failed"
                     }
 
-                # Analyze content
-                analysis = analyze_content(client, analysis_model, question, content, url)
+                # Analyze content using sub-agent client if available
+                analysis = analyze_content(analysis_client, analysis_model, question, content, url)
 
                 is_relevant = "no relevant information" not in analysis.lower()
 

@@ -24,13 +24,20 @@ except ImportError:
     E2B_AVAILABLE = False
     print("Warning: E2B not available. Code execution will be disabled.")
 
-# For research
+# For research - supports two backends: "original" (default) or "tulu"
+# Set RESEARCH_BACKEND=tulu to use DR-TULU model-driven research
+RESEARCH_BACKEND = os.environ.get("RESEARCH_BACKEND", "original").lower()
 try:
-    from research import stream_research
+    if RESEARCH_BACKEND == "tulu":
+        from research_tulu import stream_research
+        print(f"Research backend: DR-TULU (model-driven)")
+    else:
+        from research import stream_research
+        print(f"Research backend: Original (orchestrator-driven)")
     RESEARCH_AVAILABLE = True
-except ImportError:
+except ImportError as e:
     RESEARCH_AVAILABLE = False
-    print("Warning: Research dependencies not available. Install with: pip install trafilatura requests")
+    print(f"Warning: Research dependencies not available ({e}). Install with: pip install trafilatura requests")
 
 # For command center with tool-based launching
 try:
@@ -51,6 +58,41 @@ MESSAGE_HISTORY: Dict[str, List[Dict]] = {}
 # Conversation history per tab (persistent across requests)
 # Structure: {tab_id: [messages...]}
 CONVERSATION_HISTORY: Dict[str, List[Dict]] = {}
+
+
+async def safe_stream_wrapper(generator):
+    """
+    Wrap a streaming generator to gracefully handle client disconnections.
+    This prevents 'socket.send() raised exception' spam in logs when
+    clients disconnect during SSE streaming.
+    """
+    try:
+        async for item in generator:
+            yield item
+    except (ConnectionResetError, BrokenPipeError, Exception) as e:
+        # Client disconnected - this is normal, just stop streaming
+        error_name = type(e).__name__
+        if "disconnect" in str(e).lower() or "closed" in str(e).lower() or isinstance(e, (ConnectionResetError, BrokenPipeError)):
+            # Silently handle client disconnections
+            return
+        # Re-raise unexpected errors
+        raise
+
+
+def sync_to_async_generator(sync_gen):
+    """Convert a synchronous generator to an async generator with disconnect handling."""
+    async def async_gen():
+        try:
+            for item in sync_gen:
+                yield item
+        except (ConnectionResetError, BrokenPipeError):
+            # Client disconnected
+            return
+        except GeneratorExit:
+            # Generator was closed (client disconnected)
+            return
+    return async_gen()
+
 
 # CORS middleware for frontend connection
 app.add_middleware(
@@ -236,7 +278,9 @@ class ChatRequest(BaseModel):
     model: Optional[str] = "gpt-4"  # Model name
     e2b_key: Optional[str] = None  # E2B API key for code execution
     serper_key: Optional[str] = None  # Serper API key for research
-    research_sub_agent_model: Optional[str] = None  # Smaller model for research sub-tasks
+    research_sub_agent_model: Optional[str] = None  # Model for research sub-tasks
+    research_sub_agent_endpoint: Optional[str] = None  # Endpoint for research sub-agent (may differ from main)
+    research_sub_agent_token: Optional[str] = None  # Token for research sub-agent endpoint
     research_parallel_workers: Optional[int] = None  # Number of parallel workers for research
     research_max_websites: Optional[int] = None  # Max websites to analyze per research session
     notebook_id: Optional[str] = None  # Unique notebook/tab ID for session management
@@ -350,7 +394,9 @@ async def stream_research_notebook(
     sub_agent_model: Optional[str] = None,
     parallel_workers: Optional[int] = None,
     max_websites: Optional[int] = None,
-    tab_id: str = "default"
+    tab_id: str = "default",
+    sub_agent_endpoint: Optional[str] = None,
+    sub_agent_token: Optional[str] = None
 ):
     """Handle research notebook with web search"""
 
@@ -370,8 +416,13 @@ async def stream_research_notebook(
             yield f"data: {json.dumps({'type': 'error', 'content': 'No research question provided'})}\n\n"
             return
 
-        # Create OpenAI client
+        # Create OpenAI client for main model
         client = OpenAI(base_url=endpoint, api_key=token)
+
+        # Create separate client for sub-agent if different endpoint provided
+        sub_agent_client = None
+        if sub_agent_endpoint and sub_agent_endpoint != endpoint:
+            sub_agent_client = OpenAI(base_url=sub_agent_endpoint, api_key=sub_agent_token)
 
         # Get system prompt for research (with file tree)
         system_prompt = get_system_prompt("research")
@@ -390,7 +441,7 @@ async def stream_research_notebook(
         max_sites = max_websites if max_websites else 50
 
         # Stream research
-        for update in stream_research(client, model, question, serper_key, max_websites=max_sites, system_prompt=system_prompt, sub_agent_model=analysis_model, parallel_workers=workers):
+        for update in stream_research(client, model, question, serper_key, max_websites=max_sites, system_prompt=system_prompt, sub_agent_model=analysis_model, parallel_workers=workers, sub_agent_client=sub_agent_client):
             yield f"data: {json.dumps(update)}\n\n"
 
     except Exception as e:
@@ -678,6 +729,10 @@ async def chat_stream(request: ChatRequest):
 
     # Route to research handler for research notebooks
     if request.notebook_type == "research":
+        # Use sub-agent endpoint/token if provided, otherwise fall back to main
+        sub_agent_endpoint = request.research_sub_agent_endpoint or request.endpoint
+        sub_agent_token = request.research_sub_agent_token if request.research_sub_agent_endpoint else request.token
+
         return StreamingResponse(
             stream_research_notebook(
                 messages,
@@ -688,7 +743,9 @@ async def chat_stream(request: ChatRequest):
                 request.research_sub_agent_model,
                 request.research_parallel_workers,
                 None,
-                tab_id
+                tab_id,
+                sub_agent_endpoint,
+                sub_agent_token
             ),
             media_type="text/event-stream",
             headers={

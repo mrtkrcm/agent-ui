@@ -2206,6 +2206,254 @@ body {
     overflow-y: auto;
 }
 
+/* Settings List (providers/models) */
+.settings-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.provider-item,
+.model-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    background: #f5f5f5;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    font-size: 12px;
+}
+
+.provider-info,
+.model-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+}
+
+.provider-name,
+.model-name {
+    font-weight: 500;
+    color: #1a1a1a;
+}
+
+.provider-endpoint,
+.model-details {
+    font-size: 10px;
+    color: #666;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.provider-actions,
+.model-actions {
+    display: flex;
+    gap: 6px;
+    margin-left: 12px;
+}
+
+.provider-edit-btn,
+.provider-delete-btn,
+.model-edit-btn,
+.model-delete-btn {
+    background: none;
+    border: none;
+    font-size: 14px;
+    color: #666;
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 3px;
+    transition: all 0.2s;
+}
+
+.provider-edit-btn:hover,
+.model-edit-btn:hover {
+    background: #e0e0e0;
+    color: #1a1a1a;
+}
+
+.provider-delete-btn:hover,
+.model-delete-btn:hover {
+    background: #ffebee;
+    color: #c62828;
+}
+
+.empty-list {
+    padding: 16px;
+    text-align: center;
+    color: #999;
+    font-size: 11px;
+    font-style: italic;
+    background: #fafafa;
+    border: 1px dashed #e0e0e0;
+    border-radius: 4px;
+}
+
+.settings-add-btn {
+    background: none;
+    border: 1px dashed #ccc;
+    padding: 10px 16px;
+    font-family: inherit;
+    font-size: 12px;
+    color: #666;
+    cursor: pointer;
+    border-radius: 4px;
+    transition: all 0.2s;
+    width: 100%;
+    text-align: center;
+}
+
+.settings-add-btn:hover {
+    border-color: var(--theme-accent);
+    color: var(--theme-accent);
+    background: var(--theme-bg);
+}
+
+/* Settings Select (dropdowns) */
+.settings-select {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 12px;
+    background: #f5f5f5;
+    color: #1a1a1a;
+    outline: none;
+    cursor: pointer;
+    transition: border-color 0.2s ease;
+}
+
+.settings-select:focus {
+    border-color: var(--theme-accent);
+    background: white;
+}
+
+/* Notebook models grid */
+.notebook-models-grid {
+    display: grid;
+    grid-template-columns: 100px 1fr;
+    gap: 8px 12px;
+    align-items: center;
+}
+
+.notebook-models-grid label {
+    font-size: 11px;
+    font-weight: 500;
+    color: #666;
+    letter-spacing: 0.5px;
+}
+
+/* Settings Dialog (modal) */
+.settings-dialog-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 2000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+}
+
+.settings-dialog-overlay.active {
+    display: flex;
+}
+
+.settings-dialog {
+    background: white;
+    border-radius: 8px;
+    width: 400px;
+    max-width: 90vw;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+    overflow: hidden;
+}
+
+.settings-dialog-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    background: var(--theme-accent);
+}
+
+.settings-dialog-header h3 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: white;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.settings-dialog-close {
+    background: none;
+    border: none;
+    font-size: 18px;
+    color: white;
+    cursor: pointer;
+    padding: 0;
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    transition: background 0.2s;
+}
+
+.settings-dialog-close:hover {
+    background: rgba(255, 255, 255, 0.2);
+}
+
+.settings-dialog-body {
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.dialog-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.dialog-label {
+    font-size: 10px;
+    font-weight: 500;
+    color: #666;
+    letter-spacing: 0.5px;
+}
+
+.dialog-hint {
+    font-size: 10px;
+    color: #999;
+    font-style: italic;
+}
+
+.settings-dialog-actions {
+    display: flex;
+    gap: 8px;
+    padding: 16px 20px;
+    background: #f5f5f5;
+    border-top: 1px solid #e0e0e0;
+    justify-content: flex-end;
+}
+
+.settings-dialog-actions .settings-save-btn,
+.settings-dialog-actions .settings-cancel-btn {
+    padding: 8px 16px;
+    font-size: 11px;
+}
+
 /* Files Panel (right side panel, like settings/debug) */
 .files-panel {
     position: fixed;
