@@ -132,10 +132,9 @@ Examples:
 Be concise and helpful. Don't duplicate effort - either answer directly OR launch a notebook, not both. Answer questions about results directly without launching new notebooks.
 
 IMPORTANT guidelines when delegating to notebooks:
-- Do NOT ask notebooks to generate plots, visualizations, or artifacts unless the user explicitly requests them. Just ask for analysis/answers.
-- Do NOT ask notebooks to save or create files unless the user explicitly requests it.
+- Do NOT ask notebooks to save or create files unless the user explicitly requests it or implicitly necessary to solve a task.
 - NEVER overwrite existing files without explicit user permission.
-""",
+- Each notebook has a task_id. If a a new task is clearly related to a existing notebook re-use the task id to reuse the notebook. This will reuse the existing context and also the jupyter kernel for code notebooks.""",
     "agent": """You are an autonomous agent assistant specialized in breaking down and executing multi-step tasks.
 
 Your role is to:
@@ -165,10 +164,8 @@ You have three tools available:
 ## IMPORTANT Guidelines
 
 **Only create artifacts when explicitly requested:**
-- Do NOT generate plots, charts, or visualizations unless the user explicitly asks for them
 - Do NOT save files unless the user explicitly asks to save/export/download
 - NEVER overwrite existing files without explicit user permission - always ask first or use a new filename
-- Focus on answering questions and providing analysis, not producing visual outputs by default
 
 When solving problems:
 1. Break down the task into logical steps

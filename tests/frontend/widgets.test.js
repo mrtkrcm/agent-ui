@@ -147,24 +147,24 @@ describe('Widget Serialization', () => {
       const msg = document.createElement('div');
       msg.className = 'message assistant';
       msg.innerHTML = `
-        <div class="assistant-content">Hello, how can I help?</div>
+        <div class="message-content">Hello, how can I help?</div>
       `;
       chatContainer.appendChild(msg);
 
       expect(msg.classList.contains('message')).toBe(true);
       expect(msg.classList.contains('assistant')).toBe(true);
-      expect(msg.querySelector('.assistant-content')).toBeTruthy();
+      expect(msg.querySelector('.message-content')).toBeTruthy();
     });
 
     it('should serialize user message correctly', () => {
       const msg = document.createElement('div');
       msg.className = 'message user';
-      msg.textContent = 'Hello!';
+      msg.innerHTML = '<div class="message-content">Hello!</div>';
       chatContainer.appendChild(msg);
 
       expect(msg.classList.contains('message')).toBe(true);
       expect(msg.classList.contains('user')).toBe(true);
-      expect(msg.textContent.trim()).toBe('Hello!');
+      expect(msg.querySelector('.message-content').textContent.trim()).toBe('Hello!');
     });
   });
 });
@@ -229,7 +229,7 @@ describe('Widget Detection Order', () => {
 });
 
 describe('Widget Restoration', () => {
-  it('should restore research container without assistant-content wrapper', () => {
+  it('should restore research container without message-content wrapper', () => {
     // Simulate the renderResearchContainer function
     const renderResearchContainer = (data) => {
       const container = document.createElement('div');
@@ -246,21 +246,21 @@ describe('Widget Restoration', () => {
     const data = { html: '<div class="queries-tree-container">content</div>' };
     const restored = renderResearchContainer(data);
 
-    // Should NOT have assistant-content wrapper
-    expect(restored.querySelector('.assistant-content')).toBeNull();
+    // Should NOT have message-content wrapper (research uses research-body instead)
+    expect(restored.querySelector('.message-content')).toBeNull();
 
     // Should have proper structure
     expect(restored.querySelector('.research-header')).toBeTruthy();
     expect(restored.querySelector('.research-body')).toBeTruthy();
   });
 
-  it('should restore text message with assistant-content wrapper', () => {
+  it('should restore text message with message-content wrapper', () => {
     // Simulate regular text message restoration
     const renderTextMessage = (data) => {
       const msg = document.createElement('div');
       msg.className = 'message assistant';
       const content = document.createElement('div');
-      content.className = 'assistant-content';
+      content.className = 'message-content';
       content.innerHTML = data.html || data.content || '';
       msg.appendChild(content);
       return msg;
@@ -269,7 +269,7 @@ describe('Widget Restoration', () => {
     const data = { html: '<p>Hello!</p>' };
     const restored = renderTextMessage(data);
 
-    // Should have assistant-content wrapper
-    expect(restored.querySelector('.assistant-content')).toBeTruthy();
+    // Should have message-content wrapper
+    expect(restored.querySelector('.message-content')).toBeTruthy();
   });
 });

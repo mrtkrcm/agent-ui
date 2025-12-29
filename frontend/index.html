@@ -5,15 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Productive</title>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
-    <link rel="stylesheet" href="style.css?v=16">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+    <link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
     <div class="app-container">
         <!-- Tab Bar -->
         <div class="tab-bar">
             <div class="tab active" data-tab-id="0">
-                <span class="tab-title">COMMAND</span>
+                <span class="tab-title">TASKS</span>
             </div>
             <div id="dynamicTabs"></div>
             <div class="new-tab-wrapper">
@@ -33,13 +34,13 @@
 
         <!-- Tab Content Area -->
         <div class="content-area">
-            <!-- Command Center Tab -->
+            <!-- Task Center Tab -->
             <div class="tab-content active" data-content-id="0">
                 <div class="notebook-interface">
                     <div class="notebook-header">
                         <div>
-                            <div class="notebook-type">COMMAND CENTER</div>
-                            <h2>PRODUCTIVE</h2>
+                            <div class="notebook-type">TASK CENTER</div>
+                            <h2>Task Center</h2>
                         </div>
                         <div class="header-actions">
                             <button class="launcher-btn" data-type="agent">AGENT</button>
@@ -66,7 +67,7 @@
                                 <div class="workflow-diagram">
                                     <div class="diagram-left">
                                         <div class="diagram-box command-center-box">
-                                            <div class="box-title">COMMAND CENTER</div>
+                                            <div class="box-title">TASK CENTER</div>
                                             <div class="diagram-flow">
                                                 <div class="flow-item user-msg">User Message</div>
                                                 <div class="flow-group">
@@ -382,7 +383,9 @@
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-python.min.js"></script>
-    <script src="research-ui.js?v=16"></script>
-    <script src="script.js?v=16"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+    <script src="research-ui.js?v=17"></script>
+    <script src="script.js?v=17"></script>
 </body>
 </html>

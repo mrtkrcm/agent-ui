@@ -31,6 +31,9 @@ const actionWidgets = {};
 // Track tool call IDs for result updates (maps tabId -> tool_call_id)
 const toolCallIds = {};
 
+// Track notebooks by task_id for reuse (maps task_id -> tabId)
+const taskIdToTabId = {};
+
 // Track notebook counters for each type
 let notebookCounters = {
     'agent': 0,
@@ -40,7 +43,7 @@ let notebookCounters = {
 };
 
 const notebookTitles = {
-    'command-center': 'COMMAND',
+    'command-center': 'Task Center',
     'agent': 'AGENT',
     'code': 'CODE',
     'research': 'RESEARCH',
@@ -179,14 +182,19 @@ function initializeEventListeners() {
     }
 }
 
-function createNotebookTab(type, initialMessage = null, autoSwitch = true) {
+function createNotebookTab(type, initialMessage = null, autoSwitch = true, taskId = null) {
     const tabId = tabCounter++;
 
-    // Increment counter for this notebook type and create enumerated title
+    // Use task_id if provided, otherwise generate default title
     let title;
-    if (type !== 'command-center') {
+    if (taskId) {
+        // Convert dashes to spaces and title case for display
+        title = taskId;
+        // Register this notebook for task_id reuse
+        taskIdToTabId[taskId] = tabId;
+    } else if (type !== 'command-center') {
         notebookCounters[type]++;
-        title = `${notebookTitles[type]}-${notebookCounters[type]}`;
+        title = `New ${type} task`;
     } else {
         title = notebookTitles[type];
     }
@@ -209,7 +217,7 @@ function createNotebookTab(type, initialMessage = null, autoSwitch = true) {
     const content = document.createElement('div');
     content.className = 'tab-content';
     content.dataset.contentId = tabId;
-    content.innerHTML = createNotebookContent(type, tabId);
+    content.innerHTML = createNotebookContent(type, tabId, title);
 
     document.querySelector('.content-area').appendChild(content);
 
@@ -262,7 +270,7 @@ function createNotebookTab(type, initialMessage = null, autoSwitch = true) {
     return tabId; // Return the tabId so we can reference it
 }
 
-function createNotebookContent(type, tabId) {
+function createNotebookContent(type, tabId, title = null) {
     if (type === 'command-center') {
         return document.querySelector('[data-content-id="0"]').innerHTML;
     }
@@ -274,7 +282,7 @@ function createNotebookContent(type, tabId) {
         'chat': 'Enter message...'
     };
 
-    const fullTitles = {
+    const typeLabels = {
         'agent': 'AGENT',
         'code': 'CODE',
         'research': 'RESEARCH',
@@ -284,12 +292,15 @@ function createNotebookContent(type, tabId) {
     // Use unique ID combining type and tabId to ensure unique container IDs
     const uniqueId = `${type}-${tabId}`;
 
+    // Display title or default
+    const displayTitle = title || `New ${type} task`;
+
     return `
         <div class="notebook-interface">
             <div class="notebook-header">
                 <div>
-                    <div class="notebook-type">${type.replace('-', ' ').toUpperCase()}</div>
-                    <h2>${fullTitles[type]}</h2>
+                    <div class="notebook-type">${typeLabels[type]}</div>
+                    <h2>${escapeHtml(displayTitle)}</h2>
                 </div>
             </div>
             <div class="notebook-body">
@@ -348,6 +359,14 @@ function closeTab(tabId) {
             stopSandbox(tabId);
         }
 
+        // Clean up task_id mapping
+        for (const [taskId, mappedTabId] of Object.entries(taskIdToTabId)) {
+            if (mappedTabId === tabId) {
+                delete taskIdToTabId[taskId];
+                break;
+            }
+        }
+
         tab.remove();
         content.remove();
 
@@ -384,7 +403,7 @@ async function sendMessage(tabId) {
     // Add user message
     const userMsg = document.createElement('div');
     userMsg.className = 'message user';
-    userMsg.textContent = message.trim();
+    userMsg.innerHTML = `<div class="message-content">${parseMarkdown(message.trim())}</div>`;
     chatContainer.appendChild(userMsg);
 
     // Generate a title for the notebook if this is the first message and not command center
@@ -492,14 +511,15 @@ function getConversationHistory(chatContainer) {
 
     messageElements.forEach(msg => {
         if (msg.classList.contains('user')) {
-            // User messages have text directly in the element
-            const content = msg.textContent.trim();
+            // User messages use .message-content
+            const contentEl = msg.querySelector('.message-content');
+            const content = contentEl?.textContent.trim() || msg.textContent.trim();
             if (content) {
                 messages.push({ role: 'user', content: content });
             }
         } else if (msg.classList.contains('assistant')) {
-            // Assistant messages use .assistant-content
-            const contentEl = msg.querySelector('.assistant-content');
+            // Assistant messages use .message-content
+            const contentEl = msg.querySelector('.message-content');
             const content = contentEl?.textContent.trim();
 
             // Check if this message has a tool call
@@ -547,7 +567,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
         // No models configured - show error
         const errorDiv = document.createElement('div');
         errorDiv.className = 'message assistant error';
-        errorDiv.innerHTML = `<div class="assistant-content">No models configured. Please open Settings and add a provider and model.</div>`;
+        errorDiv.innerHTML = `<div class="message-content">No models configured. Please open Settings and add a provider and model.</div>`;
         chatContainer.appendChild(errorDiv);
         return;
     }
@@ -661,17 +681,18 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
 
                         if (data.figures) {
                             for (const [figureName, figureData] of Object.entries(data.figures)) {
-                                const placeholderId = `\n\n__FIGURE_${figureName}__\n\n`;
-                                figurePlaceholders[placeholderId.trim()] = figureData;
+                                // Use %%% delimiters to avoid markdown interpretation
+                                const placeholderId = `%%%FIGURE_${figureName}%%%`;
+                                figurePlaceholders[placeholderId] = figureData;
 
                                 // Handle both <figure_x> self-closing and <figure_x></figure_x> pairs
                                 // First replace paired tags, preserving them as block elements
                                 const pairedTag = new RegExp(`<${figureName}></${figureName}>`, 'gi');
-                                previewContent = previewContent.replace(pairedTag, placeholderId);
+                                previewContent = previewContent.replace(pairedTag, `\n\n${placeholderId}\n\n`);
 
                                 // Then replace remaining self-closing tags or orphaned closing tags
                                 const singleTag = new RegExp(`</?${figureName}>`, 'gi');
-                                previewContent = previewContent.replace(singleTag, placeholderId);
+                                previewContent = previewContent.replace(singleTag, `\n\n${placeholderId}\n\n`);
                             }
                         }
 
@@ -686,7 +707,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                             } else if (figureData.type === 'svg') {
                                 imageHtml = `<div style="margin: 12px 0;">${atob(figureData.data)}</div>`;
                             }
-                            // Replace both the placeholder with newlines and any paragraph-wrapped version
+                            // Replace both the placeholder and any paragraph-wrapped version
                             html = html.replace(new RegExp(`<p>${placeholderId}</p>`, 'g'), imageHtml);
                             html = html.replace(new RegExp(placeholderId, 'g'), imageHtml);
                         }
@@ -752,19 +773,23 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         // Tool-based notebook launch from command center
                         const notebookType = data.notebook_type;
                         const initialMessage = data.initial_message;
+                        const taskId = data.task_id;
                         const toolCallId = data.tool_call_id;
 
                         // The action widget will show the launch, no need for a visible assistant message
                         handleActionToken(notebookType, initialMessage, (targetTabId) => {
-                            showActionWidget(chatContainer, notebookType, initialMessage, targetTabId);
+                            showActionWidget(chatContainer, notebookType, initialMessage, targetTabId, taskId);
                             // Store tool call ID for this notebook tab so we can send result back
                             toolCallIds[targetTabId] = toolCallId;
-                        });
+                        }, taskId);
 
                         // Reset current message element so any subsequent thinking starts fresh
                         currentMessageEl = null;
 
                     } else if (data.type === 'done') {
+                        // Remove retry indicator on success
+                        removeRetryIndicator(chatContainer);
+
                         // Reset research state when research notebook completes
                         if (notebookType === 'research' && typeof resetResearchState === 'function') {
                             resetResearchState();
@@ -785,9 +810,9 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                                     currentMessageEl.remove();
                                 } else if (currentMessageEl) {
                                     // Clear and replace the entire message content
-                                    const assistantContent = currentMessageEl.querySelector('.assistant-content');
-                                    if (assistantContent) {
-                                        assistantContent.innerHTML = parseMarkdown(cleanedResponse);
+                                    const messageContent = currentMessageEl.querySelector('.message-content');
+                                    if (messageContent) {
+                                        messageContent.innerHTML = parseMarkdown(cleanedResponse);
                                     }
                                 }
 
@@ -806,10 +831,16 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         chatContainer.appendChild(infoDiv);
                         chatContainer.scrollTop = chatContainer.scrollHeight;
 
+                    } else if (data.type === 'retry') {
+                        // Show retry indicator
+                        showRetryIndicator(chatContainer, data);
+
                     } else if (data.type === 'error') {
+                        // Remove any retry indicator before showing error
+                        removeRetryIndicator(chatContainer);
                         const errorDiv = document.createElement('div');
                         errorDiv.className = 'message assistant';
-                        errorDiv.innerHTML = `<div class="assistant-content" style="color: #c62828;">Error: ${escapeHtml(data.content)}</div>`;
+                        errorDiv.innerHTML = `<div class="message-content" style="color: #c62828;">Error: ${escapeHtml(data.content)}</div>`;
                         chatContainer.appendChild(errorDiv);
                         chatContainer.scrollTop = chatContainer.scrollHeight;
                     }
@@ -819,7 +850,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
     } catch (error) {
         const errorDiv = document.createElement('div');
         errorDiv.className = 'message assistant';
-        errorDiv.innerHTML = `<div class="assistant-content" style="color: #c62828;">Connection error: ${escapeHtml(error.message)}</div>`;
+        errorDiv.innerHTML = `<div class="message-content" style="color: #c62828;">Connection error: ${escapeHtml(error.message)}</div>`;
         chatContainer.appendChild(errorDiv);
         if (tabId) {
             setTabGenerating(tabId, false);
@@ -830,13 +861,13 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
 function createAssistantMessage(chatContainer) {
     const msg = document.createElement('div');
     msg.className = 'message assistant';
-    msg.innerHTML = '<div class="assistant-content"></div>';
+    msg.innerHTML = '<div class="message-content"></div>';
     chatContainer.appendChild(msg);
     return msg;
 }
 
 function appendToMessage(messageEl, content) {
-    const contentEl = messageEl.querySelector('.assistant-content');
+    const contentEl = messageEl.querySelector('.message-content');
     if (contentEl) {
         contentEl.innerHTML = content;
     }
@@ -971,14 +1002,18 @@ function updateLastCodeCell(chatContainer, output, isError, images) {
     }
 }
 
-function showActionWidget(chatContainer, action, message, targetTabId) {
+function showActionWidget(chatContainer, action, message, targetTabId, taskId = null) {
     const widget = document.createElement('div');
     widget.className = 'action-widget';
     widget.dataset.targetTabId = targetTabId;
+
+    // Display task_id as title if provided
+    const titleDisplay = taskId ? taskId : action.toUpperCase();
+
     widget.innerHTML = `
         <div class="action-widget-clickable">
             <div class="action-widget-header">
-                <span class="action-widget-type">TASK: ${action.toUpperCase()}</span>
+                <span class="action-widget-type">${action.toUpperCase()}: ${escapeHtml(titleDisplay)}</span>
                 <div class="action-widget-bar-right">
                     <div class="orbit-indicator">
                         <span></span><span></span><span></span>
@@ -1047,17 +1082,18 @@ async function updateActionWidgetWithResult(tabId, resultContent, figures) {
 
     if (figures) {
         for (const [figureName, figureData] of Object.entries(figures)) {
-            const placeholderId = `\n\n__FIGURE_${figureName}__\n\n`;
-            figurePlaceholders[placeholderId.trim()] = figureData;
+            // Use %%% delimiters to avoid markdown interpretation
+            const placeholderId = `%%%FIGURE_${figureName}%%%`;
+            figurePlaceholders[placeholderId] = figureData;
 
             // Handle both <figure_x> self-closing and <figure_x></figure_x> pairs
             // First replace paired tags, preserving them as block elements
             const pairedTag = new RegExp(`<${figureName}></${figureName}>`, 'gi');
-            processedContent = processedContent.replace(pairedTag, placeholderId);
+            processedContent = processedContent.replace(pairedTag, `\n\n${placeholderId}\n\n`);
 
             // Then replace remaining self-closing tags or orphaned closing tags
             const singleTag = new RegExp(`</?${figureName}>`, 'gi');
-            processedContent = processedContent.replace(singleTag, placeholderId);
+            processedContent = processedContent.replace(singleTag, `\n\n${placeholderId}\n\n`);
         }
     }
 
@@ -1072,7 +1108,7 @@ async function updateActionWidgetWithResult(tabId, resultContent, figures) {
         } else if (figureData.type === 'svg') {
             imageHtml = `<div style="margin: 12px 0;">${atob(figureData.data)}</div>`;
         }
-        // Replace both the placeholder with newlines and any paragraph-wrapped version
+        // Replace both the placeholder and any paragraph-wrapped version
         html = html.replace(new RegExp(`<p>${placeholderId}</p>`, 'g'), imageHtml);
         html = html.replace(new RegExp(placeholderId, 'g'), imageHtml);
     }
@@ -1090,11 +1126,42 @@ async function updateActionWidgetWithResult(tabId, resultContent, figures) {
     }
 }
 
-function handleActionToken(action, message, callback) {
+function sendMessageToTab(tabId, message) {
+    // Programmatically send a message to an existing notebook tab
+    const content = document.querySelector(`[data-content-id="${tabId}"]`);
+    if (!content) return;
+
+    const input = content.querySelector('textarea') || content.querySelector('input[type="text"]');
+    if (!input) return;
+
+    // Set the message and trigger send
+    input.value = message;
+    sendMessage(tabId);
+}
+
+function handleActionToken(action, message, callback, taskId = null) {
+    // Check if a notebook with this task_id already exists
+    if (taskId && taskIdToTabId[taskId]) {
+        const existingTabId = taskIdToTabId[taskId];
+        const existingContent = document.querySelector(`[data-content-id="${existingTabId}"]`);
+
+        if (existingContent) {
+            // Send the message to the existing notebook
+            sendMessageToTab(existingTabId, message);
+            if (callback) {
+                callback(existingTabId);
+            }
+            return;
+        } else {
+            // Tab no longer exists, clean up the mapping
+            delete taskIdToTabId[taskId];
+        }
+    }
+
     // Open the notebook with the extracted message as initial prompt
     // Don't auto-switch to the new tab (autoSwitch = false)
     setTimeout(() => {
-        const tabId = createNotebookTab(action, message, false);
+        const tabId = createNotebookTab(action, message, false, taskId);
         if (callback) {
             callback(tabId);
         }
@@ -1126,172 +1193,121 @@ function escapeHtml(text) {
     return div.innerHTML;
 }
 
+function showRetryIndicator(chatContainer, data) {
+    // Remove existing retry indicator if present
+    removeRetryIndicator(chatContainer);
+
+    const retryDiv = document.createElement('div');
+    retryDiv.className = 'retry-indicator';
+    retryDiv.innerHTML = `
+        <div class="retry-content">
+            <div class="retry-spinner"></div>
+            <div class="retry-text">
+                <div class="retry-message">${escapeHtml(data.message)}</div>
+                <div class="retry-status">Retrying (${data.attempt}/${data.max_attempts}) in ${data.delay}s...</div>
+            </div>
+        </div>
+    `;
+    chatContainer.appendChild(retryDiv);
+    chatContainer.scrollTop = chatContainer.scrollHeight;
+
+    // Start countdown
+    let remaining = data.delay;
+    const statusEl = retryDiv.querySelector('.retry-status');
+    const countdownInterval = setInterval(() => {
+        remaining--;
+        if (remaining > 0 && statusEl) {
+            statusEl.textContent = `Retrying (${data.attempt}/${data.max_attempts}) in ${remaining}s...`;
+        } else {
+            clearInterval(countdownInterval);
+            if (statusEl) {
+                statusEl.textContent = `Retrying (${data.attempt}/${data.max_attempts})...`;
+            }
+        }
+    }, 1000);
+
+    // Store interval ID for cleanup
+    retryDiv.dataset.countdownInterval = countdownInterval;
+}
+
+function removeRetryIndicator(chatContainer) {
+    const existing = chatContainer.querySelector('.retry-indicator');
+    if (existing) {
+        // Clear countdown interval if exists
+        if (existing.dataset.countdownInterval) {
+            clearInterval(parseInt(existing.dataset.countdownInterval));
+        }
+        existing.remove();
+    }
+}
+
+// Configure marked options once
+if (typeof marked !== 'undefined') {
+    // Custom renderer to add target="_blank" to links and syntax highlighting
+    const renderer = new marked.Renderer();
+
+    // Handle both old API (separate args) and new API (token object)
+    renderer.link = function(hrefOrToken, title, text) {
+        const href = typeof hrefOrToken === 'object' ? hrefOrToken.href : hrefOrToken;
+        const titleVal = typeof hrefOrToken === 'object' ? hrefOrToken.title : title;
+        const textVal = typeof hrefOrToken === 'object' ? hrefOrToken.text : text;
+        const titleAttr = titleVal ? ` title="${titleVal}"` : '';
+        return `<a href="${href}"${titleAttr} target="_blank" rel="noopener noreferrer">${textVal}</a>`;
+    };
+
+    renderer.code = function(codeOrToken, language) {
+        // Handle both old API (separate args) and new API (token object)
+        const code = typeof codeOrToken === 'object' ? codeOrToken.text : codeOrToken;
+        const lang = typeof codeOrToken === 'object' ? codeOrToken.lang : language;
+
+        // Use Prism for syntax highlighting if available
+        if (typeof Prism !== 'undefined' && lang && Prism.languages[lang]) {
+            const highlighted = Prism.highlight(code, Prism.languages[lang], lang);
+            return `<pre><code class="language-${lang}">${highlighted}</code></pre>`;
+        }
+        return `<pre><code>${escapeHtml(code)}</code></pre>`;
+    };
+
+    marked.setOptions({
+        gfm: true,           // GitHub Flavored Markdown
+        breaks: false,       // Don't convert \n to <br>
+        pedantic: false,
+        renderer: renderer
+    });
+}
+
 function parseMarkdown(text) {
-    // Comprehensive markdown parser
-    let html = escapeHtml(text);
-
-    // Remove any literal <br> tags that came through (convert to spaces in tables, newlines elsewhere)
-    // We'll handle this more carefully after table processing
-
-    // Code blocks (```language\ncode\n```)
-    html = html.replace(/```(\w+)?\n([\s\S]*?)```/g, (match, lang, code) => {
-        return `<pre><code>${code.trim()}</code></pre>`;
-    });
-
-    // Inline code (`code`)
-    html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
-
-    // Links [text](url) - process before bold/italic to avoid conflicts
-    html = html.replace(/\[([^\]]+)\]\(([^\)]+)\)/g, (match, text, url) => {
-        return `<a href="${url}" target="_blank" rel="noopener noreferrer">${text}</a>`;
-    });
-
-    // Bold (**text**)
-    html = html.replace(/\*\*([^\*]+)\*\*/g, '<strong>$1</strong>');
-
-    // Italic (*text*)
-    html = html.replace(/\*([^\*]+)\*/g, '<em>$1</em>');
-
-    // Tables (before paragraph processing)
-    // First, clean up <br> tags in table cells
-    // Changed + to * to make data rows optional (allows tables with just headers)
-    html = html.replace(/(\|.+\|[\r\n]+)(\|[\s:|-]+\|[\r\n]+)((?:\|.+\|[\r\n]*)*)/g, (match, header, separator, rows) => {
-        // Clean escaped <br> tags in header and rows
-        const cleanedHeader = header.replace(/&lt;br&gt;/gi, ' ');
-        const cleanedRows = rows.replace(/&lt;br&gt;/gi, ' ');
-
-        // Split header and keep empty cells (don't filter them out)
-        const headerParts = cleanedHeader.trim().split('|');
-        // Remove first and last empty elements (from leading/trailing |)
-        if (headerParts.length > 0 && headerParts[0].trim() === '') headerParts.shift();
-        if (headerParts.length > 0 && headerParts[headerParts.length - 1].trim() === '') headerParts.pop();
-        const headerCells = headerParts.map(cell =>
-            `<th>${cell.trim()}</th>`
-        ).join('');
-
-        // Only process rows if they exist
-        let rowsHtml = '';
-        if (cleanedRows.trim()) {
-            rowsHtml = cleanedRows.trim().split('\n').map(row => {
-                const rowParts = row.trim().split('|');
-                // Remove first and last empty elements (from leading/trailing |)
-                if (rowParts.length > 0 && rowParts[0].trim() === '') rowParts.shift();
-                if (rowParts.length > 0 && rowParts[rowParts.length - 1].trim() === '') rowParts.pop();
-                const cells = rowParts.map(cell =>
-                    `<td>${cell.trim()}</td>`
-                ).join('');
-                return cells ? `<tr>${cells}</tr>` : '';
-            }).filter(row => row).join('');
-        }
-
-        // Add newline after table to preserve line breaks with following content
-        return `<table class="markdown-table"><thead><tr>${headerCells}</tr></thead><tbody>${rowsHtml}</tbody></table>\n`;
-    });
-
-    // Now clean up any remaining <br> tags (convert to newlines for paragraph processing)
-    html = html.replace(/&lt;br&gt;/gi, '\n');
-
-    // Split into lines for processing
-    const lines = html.split('\n');
-    const processedLines = [];
-    let i = 0;
-
-    while (i < lines.length) {
-        const line = lines[i].trim();
-
-        // Skip empty lines
-        if (!line) {
-            i++;
-            continue;
-        }
-
-        // Skip horizontal rules / separator lines (lines with only dashes, possibly with spaces)
-        if (line.match(/^[\s-]+$/)) {
-            i++;
-            continue;
-        }
-
-        // Don't process special elements
-        if (line.startsWith('<pre>') || line.startsWith('<table') || line.startsWith('__FIGURE_')) {
-            processedLines.push(line);
-            i++;
-            continue;
-        }
-
-        // Check for headings (must start with ###, ##, or # followed by space or content)
-        const h3Match = line.match(/^###\s*(.*)$/);
-        if (h3Match) {
-            processedLines.push(`<h3>${h3Match[1]}</h3>`);
-            i++;
-            continue;
-        }
-
-        const h2Match = line.match(/^##\s*(.*)$/);
-        if (h2Match) {
-            processedLines.push(`<h2>${h2Match[1]}</h2>`);
-            i++;
-            continue;
-        }
-
-        const h1Match = line.match(/^#\s*(.*)$/);
-        if (h1Match) {
-            processedLines.push(`<h1>${h1Match[1]}</h1>`);
-            i++;
-            continue;
-        }
-
-        // Check for unordered list
-        if (line.match(/^[-*+]\s/)) {
-            const listItems = [];
-            while (i < lines.length && lines[i].trim().match(/^[-*+]\s/)) {
-                const match = lines[i].trim().match(/^[-*+]\s(.+)$/);
-                if (match) listItems.push(`<li>${match[1]}</li>`);
-                i++;
-            }
-            processedLines.push(`<ul>${listItems.join('')}</ul>`);
-            continue;
-        }
-
-        // Check for ordered list
-        if (line.match(/^\d+\.\s/)) {
-            const listItems = [];
-            while (i < lines.length && lines[i].trim().match(/^\d+\.\s/)) {
-                const match = lines[i].trim().match(/^\d+\.\s(.+)$/);
-                if (match) listItems.push(`<li>${match[1]}</li>`);
-                i++;
-            }
-            processedLines.push(`<ol>${listItems.join('')}</ol>`);
-            continue;
-        }
-
-        // Collect paragraph lines (until we hit a blank line or special element)
-        const paragraphLines = [];
-        while (i < lines.length) {
-            const currentLine = lines[i].trim();
-
-            // Stop at blank line
-            if (!currentLine) break;
-
-            // Stop at special elements
-            if (currentLine.startsWith('<pre>') ||
-                currentLine.startsWith('<table') ||
-                currentLine.startsWith('__FIGURE_') ||
-                currentLine.match(/^#{1,3}\s*/) ||
-                currentLine.match(/^[-*+]\s/) ||
-                currentLine.match(/^\d+\.\s/)) {
-                break;
-            }
-
-            paragraphLines.push(currentLine);
-            i++;
-        }
-
-        if (paragraphLines.length > 0) {
-            processedLines.push(`<p>${paragraphLines.join(' ')}</p>`);
-        }
+    // Use marked library for proper markdown parsing
+    let html;
+    if (typeof marked !== 'undefined') {
+        html = marked.parse(text);
+    } else {
+        // Fallback: just escape HTML and convert newlines to paragraphs
+        html = `<p>${escapeHtml(text).replace(/\n\n/g, '</p><p>').replace(/\n/g, '<br>')}</p>`;
     }
 
-    return processedLines.join('\n');
+    // Render LaTeX with KaTeX if available
+    if (typeof katex !== 'undefined') {
+        // Block math: $$ ... $$ (must handle newlines)
+        html = html.replace(/\$\$([\s\S]*?)\$\$/g, (match, latex) => {
+            try {
+                return katex.renderToString(latex.trim(), { displayMode: true, throwOnError: false });
+            } catch (e) {
+                return `<span class="katex-error">${escapeHtml(match)}</span>`;
+            }
+        });
+
+        // Inline math: $ ... $ (but not $$ or escaped \$)
+        html = html.replace(/(?<!\$)\$(?!\$)([^\$\n]+?)\$(?!\$)/g, (match, latex) => {
+            try {
+                return katex.renderToString(latex.trim(), { displayMode: false, throwOnError: false });
+            } catch (e) {
+                return `<span class="katex-error">${escapeHtml(match)}</span>`;
+            }
+        });
+    }
+
+    return html;
 }
 
 // ============================================
@@ -1410,7 +1426,7 @@ function restoreTabMessages(tabData) {
         if (msg.role === 'user') {
             const userMsg = document.createElement('div');
             userMsg.className = 'message user';
-            userMsg.textContent = msg.content;
+            userMsg.innerHTML = `<div class="message-content">${parseMarkdown(msg.content || '')}</div>`;
             chatContainer.appendChild(userMsg);
         } else if (msg.role === 'assistant') {
             // New flat structure: each message has a type field
@@ -1419,7 +1435,7 @@ function restoreTabMessages(tabData) {
                     const assistantMsg = document.createElement('div');
                     assistantMsg.className = 'message assistant';
                     const textDiv = document.createElement('div');
-                    textDiv.className = 'assistant-content';
+                    textDiv.className = 'message-content';
                     textDiv.innerHTML = msg.html || parseMarkdown(msg.content || '');
                     assistantMsg.appendChild(textDiv);
                     chatContainer.appendChild(assistantMsg);
@@ -1459,7 +1475,7 @@ function restoreTabMessages(tabData) {
                                 case 'text':
                                     const oldTextDiv = document.createElement('div');
                                     oldTextDiv.className = 'message assistant';
-                                    oldTextDiv.innerHTML = `<div class="assistant-content">${part.html || parseMarkdown(part.content || '')}</div>`;
+                                    oldTextDiv.innerHTML = `<div class="message-content">${part.html || parseMarkdown(part.content || '')}</div>`;
                                     chatContainer.appendChild(oldTextDiv);
                                     break;
                                 case 'action-widget':
@@ -1484,7 +1500,7 @@ function restoreTabMessages(tabData) {
                     } else if (msg.content) {
                         const contentMsg = document.createElement('div');
                         contentMsg.className = 'message assistant';
-                        contentMsg.innerHTML = `<div class="assistant-content">${parseMarkdown(msg.content)}</div>`;
+                        contentMsg.innerHTML = `<div class="message-content">${parseMarkdown(msg.content)}</div>`;
                         chatContainer.appendChild(contentMsg);
                     }
                     break;
@@ -1704,15 +1720,15 @@ function serializeTab(tabId, type) {
             continue;
         }
 
-        // Assistant message (with .assistant-content inside)
+        // Assistant message (with .message-content inside)
         if (child.classList.contains('message') && child.classList.contains('assistant')) {
-            const assistantContent = child.querySelector('.assistant-content');
-            if (assistantContent) {
+            const messageContent = child.querySelector('.message-content');
+            if (messageContent) {
                 tabData.messages.push({
                     role: 'assistant',
                     type: 'text',
-                    content: assistantContent.textContent.trim(),
-                    html: assistantContent.innerHTML
+                    content: messageContent.textContent.trim(),
+                    html: messageContent.innerHTML
                 });
             } else {
                 // Fallback to raw HTML
@@ -2630,6 +2646,7 @@ if (debugBtn) {
         settingsBtn.classList.remove('active');
         if (filesPanel) filesPanel.classList.remove('active');
         if (filesBtn) filesBtn.classList.remove('active');
+        appContainer.classList.remove('files-panel-open');
 
         // Toggle debug panel
         debugPanel.classList.toggle('active');
@@ -2725,6 +2742,7 @@ if (settingsBtn) {
         debugBtn.classList.remove('active');
         if (filesPanel) filesPanel.classList.remove('active');
         if (filesBtn) filesBtn.classList.remove('active');
+        appContainer.classList.remove('files-panel-open');
 
         openSettings(); // Populate form fields with current values
         settingsPanel.classList.add('active');
@@ -2915,14 +2933,18 @@ if (filesBtn) {
         settingsBtn.classList.remove('active');
         debugPanel.classList.remove('active');
         debugBtn.classList.remove('active');
+        appContainer.classList.remove('panel-open');
 
         // Toggle files panel
         filesPanel.classList.toggle('active');
         filesBtn.classList.toggle('active');
 
-        // Load file tree when opening
+        // Shift content when opening, unshift when closing
         if (isOpening) {
+            appContainer.classList.add('files-panel-open');
             loadFileTree();
+        } else {
+            appContainer.classList.remove('files-panel-open');
         }
     });
 }
@@ -2932,6 +2954,7 @@ if (filesPanelClose) {
     filesPanelClose.addEventListener('click', () => {
         filesPanel.classList.remove('active');
         filesBtn.classList.remove('active');
+        appContainer.classList.remove('files-panel-open');
     });
 }
 

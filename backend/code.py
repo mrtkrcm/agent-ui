@@ -78,6 +78,37 @@ TOOLS = [
 ]
 
 MAX_TURNS = 40
+MAX_RETRIES = 3  # Maximum retries for LLM calls
+RETRY_DELAYS = [2, 5, 10]  # Delay in seconds for each retry attempt
+
+
+def parse_llm_error(error: Exception) -> dict:
+    """Parse LLM error to extract useful message for frontend"""
+    error_str = str(error)
+
+    # Try to extract JSON error message
+    try:
+        json_match = re.search(r'\{.*\}', error_str)
+        if json_match:
+            error_data = json.loads(json_match.group())
+            return {
+                "message": error_data.get("message", error_str),
+                "type": error_data.get("type", "unknown_error"),
+                "code": error_data.get("code", "unknown"),
+                "retryable": error_data.get("type") == "too_many_requests_error" or "429" in error_str
+            }
+    except:
+        pass
+
+    # Check for common retryable errors
+    retryable = any(x in error_str.lower() for x in ["429", "rate limit", "too many requests", "overloaded", "high traffic"])
+
+    return {
+        "message": error_str,
+        "type": "unknown_error",
+        "code": "unknown",
+        "retryable": retryable
+    }
 
 
 def parse_execution_result(execution, max_output_length=1000):
@@ -259,16 +290,43 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
     while not done and turns < MAX_TURNS:
         turns += 1
 
-        try:
-            # Call LLM with tools
-            response = client.chat.completions.create(
-                messages=messages,
-                model=model,
-                tools=TOOLS,
-                tool_choice="auto",
-            )
-        except Exception as e:
-            yield {"type": "error", "content": f"LLM error: {str(e)}"}
+        # Retry loop for LLM calls
+        response = None
+        last_error = None
+
+        for attempt in range(MAX_RETRIES):
+            try:
+                # Call LLM with tools
+                response = client.chat.completions.create(
+                    messages=messages,
+                    model=model,
+                    tools=TOOLS,
+                    tool_choice="auto",
+                )
+                break  # Success, exit retry loop
+            except Exception as e:
+                last_error = e
+                error_info = parse_llm_error(e)
+
+                if attempt < MAX_RETRIES - 1 and error_info["retryable"]:
+                    delay = RETRY_DELAYS[attempt]
+                    yield {
+                        "type": "retry",
+                        "attempt": attempt + 1,
+                        "max_attempts": MAX_RETRIES,
+                        "delay": delay,
+                        "message": error_info["message"],
+                        "error_type": error_info["type"]
+                    }
+                    import time
+                    time.sleep(delay)
+                else:
+                    # Final attempt failed or non-retryable error
+                    yield {"type": "error", "content": error_info["message"]}
+                    return
+
+        if response is None:
+            yield {"type": "error", "content": f"LLM error after {MAX_RETRIES} attempts: {str(last_error)}"}
             return
 
         # Get response

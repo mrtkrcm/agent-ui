@@ -65,10 +65,10 @@ test.describe('Research Widget', () => {
     await expect(page.locator('.research-header')).toBeVisible();
     await expect(page.locator('.research-header-title')).toContainText('RESEARCH');
 
-    // Should NOT be wrapped in assistant-content (the bug we fixed)
+    // Should NOT be wrapped in message-content (the bug we fixed)
     const hasWrongWrapper = await page.evaluate(() => {
       const container = document.querySelector('.research-container');
-      return container?.parentElement?.classList.contains('assistant-content');
+      return container?.parentElement?.classList.contains('message-content');
     });
     expect(hasWrongWrapper).toBe(false);
   });
