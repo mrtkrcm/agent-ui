@@ -374,129 +374,20 @@ body {
 }
 
 .workflow-diagram {
-    display: flex;
-    gap: 40px;
     margin: 20px 0;
-    padding: 20px;
+    padding: 16px;
     background: #f9f9f9;
     border: 1px solid #e0e0e0;
     border-radius: 4px;
-    position: relative;
-    font-size: 10px;
-    overflow: visible;
 }
 
-.diagram-left {
-    flex: 0 0 200px;
-}
-
-.diagram-box {
-    border: 2px solid #ccc;
-    border-radius: 4px;
-    padding: 8px;
-    background: white;
-}
-
-.box-title {
-    font-weight: 600;
-    font-size: 11px;
-    margin-bottom: 8px;
-    color: var(--theme-accent);
-    text-align: center;
-}
-
-.diagram-flow {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.flow-group {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    position: relative;
-}
-
-.flow-item {
-    padding: 6px 8px;
-    border-radius: 3px;
-    font-size: 9px;
-    text-align: center;
-    position: relative;
-    font-weight: 600;
-}
-
-.flow-item.user-msg {
-    background: #f5f5f5;
-    color: #999;
-    border: 1px solid #e0e0e0;
-}
-
-.flow-item.task-call {
-    background: white;
-    border: 1px solid #ccc;
-    color: #666;
-    width: 200px;
-}
-
-.flow-item.report-block {
-    background: white;
-    border: 1px solid #ccc;
-    color: #666;
-    width: 200px;
-}
-
-.diagram-right {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-start;
-    gap: 84px;
-    padding-left: 0px;
-    padding-top: 52px;
-}
-
-.notebook-vis {
-    border: 1px solid #ccc;
-    border-radius: 3px;
-    padding: 8px;
-    background: white;
-    width: 200px;
-    /* Height = task (23px with padding/border) + gap (3px) + report (23px) = 49px */
-    height: 49px;
-    display: flex;
-    flex-direction: column;
-    margin-left: -2px;
-}
-
-.notebook-vis:first-child {
-    margin-top: 30px;
-}
-
-.notebook-vis:last-child {
-    margin-top: -30px;
-}
-
-.notebook-vis-title {
-    font-size: 9px;
-    font-weight: 500;
-    color: #999;
-    margin-bottom: 6px;
-}
-
-.notebook-vis-lines {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    flex: 1;
-}
-
-.nb-line {
-    height: 2px;
-    background: #e0e0e0;
-    border-radius: 1px;
+.diagram-svg {
     width: 100%;
+    max-width: 500px;
+    height: auto;
+    display: block;
+    margin: 0 auto;
+    font-family: inherit;
 }
 
 /* Messages */

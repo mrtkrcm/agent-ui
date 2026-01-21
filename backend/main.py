@@ -889,11 +889,19 @@ async def health():
     return {"status": "healthy"}
 
 
-# File paths (relative to project root)
+# File paths - use ~/.config/productive/ by default (cross-platform standard)
 # These can be overridden via command-line arguments or set_*_file functions
-SETTINGS_FILE = os.path.join(PROJECT_ROOT, "settings.json")
-WORKSPACE_FILE = os.path.join(PROJECT_ROOT, "workspace.json")
-FILES_ROOT = PROJECT_ROOT  # Root directory for file tree
+def get_default_config_dir():
+    """Get the default config directory (~/.config/productive/)"""
+    config_home = os.environ.get("XDG_CONFIG_HOME", os.path.join(os.path.expanduser("~"), ".config"))
+    return os.path.join(config_home, "productive")
+
+CONFIG_DIR = get_default_config_dir()
+os.makedirs(CONFIG_DIR, exist_ok=True)
+
+SETTINGS_FILE = os.path.join(CONFIG_DIR, "settings.json")
+FILES_ROOT = os.getcwd()  # Root directory for file tree (current working directory)
+WORKSPACE_FILE = os.path.join(FILES_ROOT, "workspace.json")  # Workspace is per-project
 
 # Directories/patterns to exclude from file tree
 FILES_EXCLUDE = {
@@ -913,12 +921,16 @@ def set_workspace_file(path: str):
     global WORKSPACE_FILE
     WORKSPACE_FILE = path
 
-def set_data_dir(directory: str):
-    """Set the data directory containing settings.json and workspace.json"""
-    global SETTINGS_FILE, WORKSPACE_FILE, FILES_ROOT
+def set_config_dir(directory: str):
+    """Set the config directory for settings.json"""
+    global SETTINGS_FILE, CONFIG_DIR
     os.makedirs(directory, exist_ok=True)
+    CONFIG_DIR = directory
     SETTINGS_FILE = os.path.join(directory, "settings.json")
-    WORKSPACE_FILE = os.path.join(directory, "workspace.json")
+
+def set_files_root(directory: str):
+    """Set the root directory for file tree browsing"""
+    global FILES_ROOT
     FILES_ROOT = directory
 
 
@@ -1160,7 +1172,8 @@ async def serve_index():
 app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=False), name="static")
 
 
-if __name__ == "__main__":
+def start():
+    """Entry point for the 'start' command."""
     import argparse
     import webbrowser
     import threading
@@ -1170,13 +1183,21 @@ if __name__ == "__main__":
     parser.add_argument("--clean", action="store_true", help="Clear workspace at startup")
     parser.add_argument("--port", type=int, default=8765, help="Port to run the server on (default: 8765)")
     parser.add_argument("--no-browser", action="store_true", help="Don't open browser automatically")
-    parser.add_argument("--data-dir", type=str, help="Directory for data files (settings.json, workspace.json)")
+    parser.add_argument("--config-dir", type=str, help="Directory for config files (settings.json)")
+    parser.add_argument("--workspace-dir", type=str, help="Working directory for workspace.json and file tree")
     args = parser.parse_args()
 
-    # Set custom data directory if provided
-    if args.data_dir:
-        set_data_dir(args.data_dir)
-        print(f"Using data directory: {args.data_dir}")
+    # Set custom config directory if provided
+    if args.config_dir:
+        set_config_dir(args.config_dir)
+        print(f"Using config directory: {args.config_dir}")
+
+    # Set custom workspace directory if provided
+    if args.workspace_dir:
+        global FILES_ROOT, WORKSPACE_FILE
+        FILES_ROOT = os.path.abspath(args.workspace_dir)
+        os.makedirs(FILES_ROOT, exist_ok=True)
+        WORKSPACE_FILE = os.path.join(FILES_ROOT, "workspace.json")
 
     # Clear workspace if --clean flag is provided
     if args.clean:
@@ -1188,7 +1209,8 @@ if __name__ == "__main__":
 
     url = f"http://localhost:{args.port}"
     print(f"Starting Productive server...")
-    print(f"Project root: {PROJECT_ROOT}")
+    print(f"Config directory: {CONFIG_DIR}")
+    print(f"Working directory: {FILES_ROOT}")
     print(f"Opening {url} in your browser...")
 
     # Open browser after a short delay to let the server start
@@ -1200,3 +1222,7 @@ if __name__ == "__main__":
         threading.Thread(target=open_browser, daemon=True).start()
 
     uvicorn.run(app, host="0.0.0.0", port=args.port)
+
+
+if __name__ == "__main__":
+    start()

@@ -418,24 +418,36 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
                         output = parse_execution_result(execution)
                         has_error = execution.error is not None
 
+                        # Debug logging for E2B execution results
+                        print(f"[E2B DEBUG] Number of results: {len(execution.results)}")
+                        for i, result in enumerate(execution.results):
+                            print(f"[E2B DEBUG] Result {i}:")
+                            print(f"  - text: {result.text[:100] if result.text else None}...")
+                            print(f"  - png: {len(result.png) if result.png else None} bytes")
+                            print(f"  - jpeg: {len(result.jpeg) if result.jpeg else None} bytes")
+                            print(f"  - svg: {len(result.svg) if result.svg else None} bytes")
+                            print(f"  - all attrs: {[a for a in dir(result) if not a.startswith('_')]}")
+
                         # Extract images and assign figure names
                         images = []
                         figure_names = []
-                        for result in execution.results:
-                            if result.png or result.jpeg or result.svg:
-                                figure_counter += 1
-                                figure_name = f"figure_{figure_counter}"
-                                figure_names.append(figure_name)
 
-                                if result.png:
-                                    images.append({"type": "png", "data": result.png, "name": figure_name})
-                                    figure_data[figure_name] = {"type": "png", "data": result.png}
-                                elif result.jpeg:
-                                    images.append({"type": "jpeg", "data": result.jpeg, "name": figure_name})
-                                    figure_data[figure_name] = {"type": "jpeg", "data": result.jpeg}
-                                elif result.svg:
-                                    images.append({"type": "svg", "data": result.svg, "name": figure_name})
-                                    figure_data[figure_name] = {"type": "svg", "data": result.svg}
+                        for result in execution.results:
+                            if not (result.png or result.jpeg or result.svg):
+                                continue
+                            figure_counter += 1
+                            figure_name = f"figure_{figure_counter}"
+                            figure_names.append(figure_name)
+
+                            if result.png:
+                                images.append({"type": "png", "data": result.png, "name": figure_name})
+                                figure_data[figure_name] = {"type": "png", "data": result.png}
+                            elif result.jpeg:
+                                images.append({"type": "jpeg", "data": result.jpeg, "name": figure_name})
+                                figure_data[figure_name] = {"type": "jpeg", "data": result.jpeg}
+                            elif result.svg:
+                                images.append({"type": "svg", "data": result.svg, "name": figure_name})
+                                figure_data[figure_name] = {"type": "svg", "data": result.svg}
 
                         # Add figure info to output for LLM
                         if figure_names:
