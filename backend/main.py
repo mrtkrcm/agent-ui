@@ -1068,7 +1068,7 @@ async def api_random_session_name():
     This gives equal weight to all elements regardless of isotope count.
     """
     import random
-    from defaultnames import ISOTOPES
+    from .defaultnames import ISOTOPES
     # Two-stage sampling: first pick element, then pick isotope
     element = random.choice(list(ISOTOPES.keys()))
     mass_number = random.choice(ISOTOPES[element])
