@@ -86,7 +86,7 @@ function createQueriesMessage(chatContainer, queries, iteration) {
         html += `
             <div class="query-tree ${isLast ? 'last' : ''}" id="query-group-${idx}">
                 <div class="query-node">
-                    <span class="query-text">${escapeHtml(query)}</span>
+                    <span class="query-text">${parseMarkdown(query)}</span>
                     <span class="query-stats" id="query-stats-${idx}">${stats.relevant} relevant / ${stats.irrelevant} not relevant / ${stats.error} failed</span>
                 </div>
                 <div class="query-sources-tree" id="query-sources-${idx}"></div>
@@ -162,7 +162,7 @@ function renderFullQueryTree(treeContainer) {
         html += `
             <div class="query-tree ${isLast ? 'last' : ''}" id="query-group-${idx}">
                 <div class="query-node">
-                    <span class="query-text">${escapeHtml(query)}</span>
+                    <span class="query-text">${parseMarkdown(query)}</span>
                     <span class="query-stats" id="query-stats-${idx}">${stats.relevant} relevant / ${stats.irrelevant} not relevant / ${stats.error} failed</span>
                 </div>
                 <div class="query-sources-tree" id="query-sources-${idx}"></div>
@@ -305,7 +305,7 @@ function createAssessmentMessage(chatContainer, sufficient, missingAspects, find
         reasoningText = `Continuing research - ${findingsCount} relevant sources found. Missing: ${missingAspects.join(', ')}`;
     }
 
-    reasoningSection.innerHTML = `<div class="research-reasoning">${escapeHtml(reasoningText)}</div>`;
+    reasoningSection.innerHTML = `<div class="research-reasoning">${parseMarkdown(reasoningText)}</div>`;
 }
 
 function createReportMessage(chatContainer, content, sourcesCount, websitesVisited) {

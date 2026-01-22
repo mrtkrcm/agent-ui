@@ -7,9 +7,30 @@ from typing import List, Optional, Dict
 import json
 import httpx
 import os
+import logging
 from datetime import datetime
 
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
+
 app = FastAPI(title="Productive API")
+
+
+# ============================================
+# Environment Variable Fallbacks
+# ============================================
+# These allow API keys to be set via environment variables as fallback
+# when not configured in settings. Useful for HF Spaces deployment.
+
+def get_env_fallback(value: Optional[str], env_var: str) -> Optional[str]:
+    """Return value if set, otherwise check environment variable."""
+    if value:
+        return value
+    return os.environ.get(env_var)
 
 # Get the project root directory (parent of backend/)
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -22,22 +43,15 @@ try:
     E2B_AVAILABLE = True
 except ImportError:
     E2B_AVAILABLE = False
-    print("Warning: E2B not available. Code execution will be disabled.")
+    logger.warning("E2B not available. Code execution will be disabled.")
 
-# For research - supports two backends: "original" (default) or "tulu"
-# Set RESEARCH_BACKEND=tulu to use DR-TULU model-driven research
-RESEARCH_BACKEND = os.environ.get("RESEARCH_BACKEND", "original").lower()
+# For research
 try:
-    if RESEARCH_BACKEND == "tulu":
-        from research_tulu import stream_research
-        print(f"Research backend: DR-TULU (model-driven)")
-    else:
-        from research import stream_research
-        print(f"Research backend: Original (orchestrator-driven)")
+    from research import stream_research
     RESEARCH_AVAILABLE = True
 except ImportError as e:
     RESEARCH_AVAILABLE = False
-    print(f"Warning: Research dependencies not available ({e}). Install with: pip install trafilatura requests")
+    logger.warning(f"Research dependencies not available ({e}). Install with: pip install trafilatura requests")
 
 # For command center with tool-based launching
 try:
@@ -45,7 +59,7 @@ try:
     COMMAND_AVAILABLE = True
 except ImportError:
     COMMAND_AVAILABLE = False
-    print("Warning: Command center tool handling not available.")
+    logger.warning("Command center tool handling not available.")
 
 # Session management for sandboxes
 SANDBOXES: Dict[str, any] = {}
@@ -273,11 +287,13 @@ class ChatRequest(BaseModel):
     endpoint: str  # User's configured LLM endpoint
     token: Optional[str] = None  # Optional auth token
     model: Optional[str] = "gpt-4"  # Model name
+    extra_params: Optional[Dict] = None  # Extra parameters for API calls (e.g., enable_thinking)
     e2b_key: Optional[str] = None  # E2B API key for code execution
     serper_key: Optional[str] = None  # Serper API key for research
     research_sub_agent_model: Optional[str] = None  # Model for research sub-tasks
     research_sub_agent_endpoint: Optional[str] = None  # Endpoint for research sub-agent (may differ from main)
     research_sub_agent_token: Optional[str] = None  # Token for research sub-agent endpoint
+    research_sub_agent_extra_params: Optional[Dict] = None  # Extra params for research sub-agent
     research_parallel_workers: Optional[int] = None  # Number of parallel workers for research
     research_max_websites: Optional[int] = None  # Max websites to analyze per research session
     notebook_id: Optional[str] = None  # Unique notebook/tab ID for session management
@@ -308,7 +324,8 @@ async def stream_code_notebook(
     e2b_key: str,
     session_id: str,
     tab_id: str = "default",
-    frontend_context: Optional[Dict] = None
+    frontend_context: Optional[Dict] = None,
+    extra_params: Optional[Dict] = None
 ):
     """Handle code notebook with execution capabilities"""
 
@@ -341,14 +358,14 @@ async def stream_code_notebook(
         record_api_call(tab_id, full_messages)
 
         # Stream code execution
-        for update in stream_code_execution(client, model, full_messages, sbx, files_root=FILES_ROOT):
+        for update in stream_code_execution(client, model, full_messages, sbx, files_root=FILES_ROOT, extra_params=extra_params):
             # Forward updates to frontend
             yield f"data: {json.dumps(update)}\n\n"
 
     except Exception as e:
         import traceback
         error_message = f"Code execution error: {str(e)}\n{traceback.format_exc()}"
-        print(error_message)
+        logger.error(error_message)
 
         # Check if this is a sandbox timeout error (502)
         error_str = str(e)
@@ -373,7 +390,7 @@ async def stream_code_notebook(
                 yield f"data: {json.dumps({'type': 'info', 'content': 'New sandbox created. Retrying execution...'})}\n\n"
 
                 # Retry code execution with new sandbox
-                for update in stream_code_execution(client, model, full_messages, sbx, files_root=FILES_ROOT):
+                for update in stream_code_execution(client, model, full_messages, sbx, files_root=FILES_ROOT, extra_params=extra_params):
                     yield f"data: {json.dumps(update)}\n\n"
 
             except Exception as retry_error:
@@ -393,7 +410,9 @@ async def stream_research_notebook(
     max_websites: Optional[int] = None,
     tab_id: str = "default",
     sub_agent_endpoint: Optional[str] = None,
-    sub_agent_token: Optional[str] = None
+    sub_agent_token: Optional[str] = None,
+    extra_params: Optional[Dict] = None,
+    sub_agent_extra_params: Optional[Dict] = None
 ):
     """Handle research notebook with web search"""
 
@@ -438,13 +457,13 @@ async def stream_research_notebook(
         max_sites = max_websites if max_websites else 50
 
         # Stream research
-        for update in stream_research(client, model, question, serper_key, max_websites=max_sites, system_prompt=system_prompt, sub_agent_model=analysis_model, parallel_workers=workers, sub_agent_client=sub_agent_client):
+        for update in stream_research(client, model, question, serper_key, max_websites=max_sites, system_prompt=system_prompt, sub_agent_model=analysis_model, parallel_workers=workers, sub_agent_client=sub_agent_client, extra_params=extra_params, sub_agent_extra_params=sub_agent_extra_params):
             yield f"data: {json.dumps(update)}\n\n"
 
     except Exception as e:
         import traceback
         error_message = f"Research error: {str(e)}\n{traceback.format_exc()}"
-        print(error_message)
+        logger.error(error_message)
         yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
 
 
@@ -453,13 +472,14 @@ async def stream_command_center_notebook(
     endpoint: str,
     token: Optional[str],
     model: str,
-    tab_id: str = "0"
+    tab_id: str = "0",
+    extra_params: Optional[Dict] = None
 ):
     """Handle command center with tool-based notebook launching"""
 
     if not COMMAND_AVAILABLE:
         # Fallback to regular chat if command tools not available
-        async for chunk in stream_chat_response(messages, endpoint, token, model, "command", tab_id):
+        async for chunk in stream_chat_response(messages, endpoint, token, model, "command", tab_id, extra_params):
             yield chunk
         return
 
@@ -477,26 +497,26 @@ async def stream_command_center_notebook(
         system_prompt = get_system_prompt("command")
 
         # Build full messages: system + stored history + new messages
-        print(f"DEBUG: tab_id={tab_id}, incoming messages={messages}")
-        print(f"DEBUG: stored history length={len(CONVERSATION_HISTORY[tab_id])}")
+        logger.debug(f"tab_id={tab_id}, incoming messages={messages}")
+        logger.debug(f"stored history length={len(CONVERSATION_HISTORY[tab_id])}")
 
         # On first call, history is empty, so just use incoming messages
         # On subsequent calls, append only new messages
         if not CONVERSATION_HISTORY[tab_id]:
             # First message - use all incoming messages
             full_messages = [{"role": "system", "content": system_prompt}] + messages
-            print(f"DEBUG: First call, full_messages length={len(full_messages)}")
+            logger.debug(f"First call, full_messages length={len(full_messages)}")
         else:
             # Subsequent messages - use stored history + incoming messages
             # The incoming messages should only be the new user message
             full_messages = [{"role": "system", "content": system_prompt}] + CONVERSATION_HISTORY[tab_id] + messages
-            print(f"DEBUG: Subsequent call, full_messages length={len(full_messages)}")
+            logger.debug(f"Subsequent call, full_messages length={len(full_messages)}")
 
         # Store for debugging
         record_api_call(tab_id, full_messages)
 
         # Stream command center execution
-        for update in stream_command_center(client, model, full_messages):
+        for update in stream_command_center(client, model, full_messages, extra_params=extra_params):
             # Forward updates to frontend
             yield f"data: {json.dumps(update)}\n\n"
 
@@ -511,7 +531,7 @@ async def stream_command_center_notebook(
     except Exception as e:
         import traceback
         error_message = f"Command center error: {str(e)}\n{traceback.format_exc()}"
-        print(error_message)
+        logger.error(error_message)
         yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
 
 
@@ -521,16 +541,13 @@ async def stream_chat_response(
     token: Optional[str],
     model: str,
     notebook_type: str,
-    tab_id: str = "default"
+    tab_id: str = "default",
+    extra_params: Optional[Dict] = None
 ):
     """Proxy stream from user's configured LLM endpoint"""
 
     try:
-        print(f"=== Stream Request ===")
-        print(f"Endpoint: {endpoint}")
-        print(f"Model: {model}")
-        print(f"Messages: {len(messages)} messages")
-        print(f"Token provided: {bool(token)}")
+        logger.info(f"Stream request: endpoint={endpoint}, model={model}, messages={len(messages)}, token={'yes' if token else 'no'}")
 
         # Prepare messages with appropriate system prompt based on notebook type (with file tree)
         system_prompt = get_system_prompt(notebook_type)
@@ -545,9 +562,9 @@ async def stream_chat_response(
         if not token and "huggingface.co" in endpoint:
             token = os.getenv("HF_TOKEN")
             if token:
-                print(f"Using HF_TOKEN from environment for Hugging Face endpoint")
+                logger.debug("Using HF_TOKEN from environment for Hugging Face endpoint")
             else:
-                print(f"WARNING: No token provided and HF_TOKEN not found in environment!")
+                logger.warning("No token provided and HF_TOKEN not found in environment!")
 
         # Prepare headers
         headers = {
@@ -563,8 +580,11 @@ async def stream_chat_response(
             "stream": True,
             "temperature": 0.7
         }
+        # Apply any extra params (e.g., enable_thinking)
+        if extra_params:
+            request_body.update(extra_params)
 
-        print(f"Sending request to: {endpoint}/chat/completions")
+        logger.debug(f"Sending request to: {endpoint}/chat/completions")
 
         # Make streaming request to user's endpoint
         async with httpx.AsyncClient(timeout=60.0) as client:
@@ -578,7 +598,7 @@ async def stream_chat_response(
                     error_text = await response.aread()
                     error_detail = error_text.decode() if error_text else f"Status {response.status_code}"
                     error_message = f"LLM API error ({response.status_code}): {error_detail}"
-                    print(f"Error from LLM API: {error_message}")
+                    logger.error(f"LLM API error: {error_message}")
                     yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
                     return
 
@@ -610,13 +630,12 @@ async def stream_chat_response(
 
     except httpx.RequestError as e:
         error_message = f"Connection error to LLM endpoint: {str(e)}"
-        print(f"HTTP Request Error: {e}")
+        logger.error(f"HTTP Request Error: {e}")
         yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
     except Exception as e:
         import traceback
         error_message = f"Error: {str(e) or 'Unknown error occurred'}"
-        print(f"Exception in stream_chat_response: {e}")
-        print(traceback.format_exc())
+        logger.error(f"Exception in stream_chat_response: {e}\n{traceback.format_exc()}")
         yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
 
 
@@ -683,7 +702,7 @@ async def generate_title(request: TitleRequest):
 async def chat_stream(request: ChatRequest):
     """Proxy streaming chat to user's configured LLM endpoint"""
 
-    print("REQUEST", request.json)
+    logger.debug(f"Chat stream request: notebook_type={request.notebook_type}")
 
     if not request.messages:
         raise HTTPException(status_code=400, detail="Messages are required")
@@ -700,6 +719,11 @@ async def chat_stream(request: ChatRequest):
     # Convert frontend_context to dict if provided
     frontend_context = request.frontend_context.model_dump() if request.frontend_context else None
 
+    # Apply environment variable fallbacks for API keys
+    e2b_key = get_env_fallback(request.e2b_key, "E2B_API_KEY")
+    serper_key = get_env_fallback(request.serper_key, "SERPER_API_KEY")
+    token = get_env_fallback(request.token, "LLM_API_KEY")
+
     # Route to code execution handler for code notebooks
     if request.notebook_type == "code":
         # Use notebook_id as session key, fallback to "default" if not provided
@@ -709,12 +733,13 @@ async def chat_stream(request: ChatRequest):
             stream_code_notebook(
                 messages,
                 request.endpoint,
-                request.token,
+                token,
                 request.model or "gpt-4",
-                request.e2b_key or "",
+                e2b_key or "",
                 session_id,
                 tab_id,
-                frontend_context
+                frontend_context,
+                request.extra_params
             ),
             media_type="text/event-stream",
             headers={
@@ -728,21 +753,23 @@ async def chat_stream(request: ChatRequest):
     if request.notebook_type == "research":
         # Use sub-agent endpoint/token if provided, otherwise fall back to main
         sub_agent_endpoint = request.research_sub_agent_endpoint or request.endpoint
-        sub_agent_token = request.research_sub_agent_token if request.research_sub_agent_endpoint else request.token
+        sub_agent_token = request.research_sub_agent_token if request.research_sub_agent_endpoint else token
 
         return StreamingResponse(
             stream_research_notebook(
                 messages,
                 request.endpoint,
-                request.token,
+                token,
                 request.model or "gpt-4",
-                request.serper_key or "",
+                serper_key or "",
                 request.research_sub_agent_model,
                 request.research_parallel_workers,
                 None,
                 tab_id,
                 sub_agent_endpoint,
-                sub_agent_token
+                sub_agent_token,
+                request.extra_params,
+                request.research_sub_agent_extra_params
             ),
             media_type="text/event-stream",
             headers={
@@ -758,9 +785,10 @@ async def chat_stream(request: ChatRequest):
             stream_command_center_notebook(
                 messages,
                 request.endpoint,
-                request.token,
+                token,
                 request.model or "gpt-4",
-                tab_id
+                tab_id,
+                request.extra_params
             ),
             media_type="text/event-stream",
             headers={
@@ -775,10 +803,11 @@ async def chat_stream(request: ChatRequest):
         stream_chat_response(
             messages,
             request.endpoint,
-            request.token,
+            token,
             request.model or "gpt-4",
             request.notebook_type,
-            tab_id
+            tab_id,
+            request.extra_params
         ),
         media_type="text/event-stream",
         headers={
@@ -901,7 +930,9 @@ os.makedirs(CONFIG_DIR, exist_ok=True)
 
 SETTINGS_FILE = os.path.join(CONFIG_DIR, "settings.json")
 FILES_ROOT = os.getcwd()  # Root directory for file tree (current working directory)
-WORKSPACE_FILE = os.path.join(FILES_ROOT, "workspace.json")  # Workspace is per-project
+SESSIONS_ROOT = os.path.join(FILES_ROOT, "sessions")  # Sessions are stored in sessions/ subfolder
+CURRENT_SESSION = None  # Name of the current session (None = no session selected)
+WORKSPACE_FILE = None  # Set when session is selected
 
 # Directories/patterns to exclude from file tree
 FILES_EXCLUDE = {
@@ -965,6 +996,188 @@ async def save_settings(settings: dict):
 
 
 # ============================================
+# Session Management
+# ============================================
+
+def get_session_path(session_name: str) -> str:
+    """Get the full path for a session folder"""
+    return os.path.join(SESSIONS_ROOT, session_name)
+
+
+def list_sessions() -> list:
+    """List all available sessions"""
+    sessions = []
+    if os.path.exists(SESSIONS_ROOT):
+        for name in os.listdir(SESSIONS_ROOT):
+            session_path = os.path.join(SESSIONS_ROOT, name)
+            workspace_file = os.path.join(session_path, "workspace.json")
+            if os.path.isdir(session_path) and os.path.exists(workspace_file):
+                # Get modification time
+                mtime = os.path.getmtime(workspace_file)
+                sessions.append({
+                    "name": name,
+                    "modified": mtime
+                })
+    # Sort by modification time (most recent first)
+    sessions.sort(key=lambda x: x["modified"], reverse=True)
+    return sessions
+
+
+def select_session(session_name: str) -> bool:
+    """Select a session and update global paths"""
+    global CURRENT_SESSION, WORKSPACE_FILE, FILES_ROOT, CONVERSATION_HISTORY, MESSAGE_HISTORY
+
+    session_path = get_session_path(session_name)
+    workspace_file = os.path.join(session_path, "workspace.json")
+
+    if not os.path.exists(session_path):
+        return False
+
+    CURRENT_SESSION = session_name
+    WORKSPACE_FILE = workspace_file
+    # FILES_ROOT stays at the original working directory (not session-specific)
+
+    # Clear backend state when switching sessions
+    CONVERSATION_HISTORY.clear()
+    MESSAGE_HISTORY.clear()
+
+    return True
+
+
+def create_session(session_name: str) -> bool:
+    """Create a new session folder with default workspace"""
+    session_path = get_session_path(session_name)
+
+    if os.path.exists(session_path):
+        return False  # Session already exists
+
+    os.makedirs(session_path, exist_ok=True)
+
+    # Create default workspace.json
+    workspace_file = os.path.join(session_path, "workspace.json")
+    with open(workspace_file, "w") as f:
+        json.dump(get_default_workspace(), f, indent=2)
+
+    return True
+
+
+@app.get("/api/sessions/random-name")
+async def api_random_session_name():
+    """Get a random isotope name for session naming.
+    Uses two-stage sampling: 1) pick random element, 2) pick random isotope.
+    This gives equal weight to all elements regardless of isotope count.
+    """
+    import random
+    from defaultnames import ISOTOPES
+    # Two-stage sampling: first pick element, then pick isotope
+    element = random.choice(list(ISOTOPES.keys()))
+    mass_number = random.choice(ISOTOPES[element])
+    return {"name": f"{element}-{mass_number}"}
+
+
+@app.get("/api/sessions")
+async def api_list_sessions():
+    """List all available sessions"""
+    return {
+        "sessions": list_sessions(),
+        "current": CURRENT_SESSION,
+        "sessionsRoot": SESSIONS_ROOT
+    }
+
+
+@app.post("/api/sessions")
+async def api_create_session(data: dict):
+    """Create a new session"""
+    name = data.get("name", "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Session name is required")
+
+    # Sanitize name for filesystem
+    safe_name = "".join(c for c in name if c.isalnum() or c in "- _").strip()
+    if not safe_name:
+        raise HTTPException(status_code=400, detail="Invalid session name")
+
+    if not create_session(safe_name):
+        raise HTTPException(status_code=409, detail="Session already exists")
+
+    # Auto-select the new session
+    select_session(safe_name)
+
+    return {"success": True, "name": safe_name}
+
+
+@app.post("/api/sessions/select")
+async def api_select_session(data: dict):
+    """Select an existing session"""
+    name = data.get("name", "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Session name is required")
+
+    if not select_session(name):
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    return {"success": True, "name": name}
+
+
+@app.post("/api/sessions/rename")
+async def api_rename_session(data: dict):
+    """Rename a session"""
+    old_name = data.get("oldName", "").strip()
+    new_name = data.get("newName", "").strip()
+
+    if not old_name or not new_name:
+        raise HTTPException(status_code=400, detail="Both oldName and newName are required")
+
+    # Sanitize new name
+    safe_new_name = "".join(c for c in new_name if c.isalnum() or c in "- _").strip()
+    if not safe_new_name:
+        raise HTTPException(status_code=400, detail="Invalid new session name")
+
+    old_path = get_session_path(old_name)
+    new_path = get_session_path(safe_new_name)
+
+    if not os.path.exists(old_path):
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    if os.path.exists(new_path):
+        raise HTTPException(status_code=409, detail="A session with that name already exists")
+
+    os.rename(old_path, new_path)
+
+    # Update current session if it was renamed
+    global CURRENT_SESSION, WORKSPACE_FILE
+    if CURRENT_SESSION == old_name:
+        CURRENT_SESSION = safe_new_name
+        WORKSPACE_FILE = os.path.join(new_path, "workspace.json")
+
+    return {"success": True, "name": safe_new_name}
+
+
+@app.delete("/api/sessions/{session_name}")
+async def api_delete_session(session_name: str):
+    """Delete a session"""
+    import shutil
+
+    if not session_name:
+        raise HTTPException(status_code=400, detail="Session name is required")
+
+    session_path = get_session_path(session_name)
+
+    if not os.path.exists(session_path):
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    # Don't allow deleting the current session
+    global CURRENT_SESSION
+    if CURRENT_SESSION == session_name:
+        raise HTTPException(status_code=400, detail="Cannot delete the currently active session")
+
+    # Delete the session folder
+    shutil.rmtree(session_path)
+
+    return {"success": True}
+
+
+# ============================================
 # Workspace State Persistence
 # ============================================
 
@@ -994,6 +1207,8 @@ def get_default_workspace():
 @app.get("/api/workspace")
 async def get_workspace():
     """Load workspace state from workspace.json file"""
+    if WORKSPACE_FILE is None:
+        raise HTTPException(status_code=400, detail="No session selected")
     try:
         if os.path.exists(WORKSPACE_FILE):
             with open(WORKSPACE_FILE, "r") as f:
@@ -1009,6 +1224,8 @@ async def get_workspace():
 @app.post("/api/workspace")
 async def save_workspace(workspace: dict):
     """Save workspace state to workspace.json file"""
+    if WORKSPACE_FILE is None:
+        raise HTTPException(status_code=400, detail="No session selected")
     try:
         with open(WORKSPACE_FILE, "w") as f:
             json.dump(workspace, f, indent=2)
@@ -1020,6 +1237,8 @@ async def save_workspace(workspace: dict):
 @app.post("/api/workspace/clear")
 async def clear_workspace():
     """Clear workspace and start fresh"""
+    if WORKSPACE_FILE is None:
+        raise HTTPException(status_code=400, detail="No session selected")
     try:
         default_workspace = get_default_workspace()
         with open(WORKSPACE_FILE, "w") as f:
@@ -1190,28 +1409,22 @@ def start():
     # Set custom config directory if provided
     if args.config_dir:
         set_config_dir(args.config_dir)
-        print(f"Using config directory: {args.config_dir}")
+        logger.info(f"Using config directory: {args.config_dir}")
 
     # Set custom workspace directory if provided
     if args.workspace_dir:
-        global FILES_ROOT, WORKSPACE_FILE
+        global FILES_ROOT, SESSIONS_ROOT
         FILES_ROOT = os.path.abspath(args.workspace_dir)
-        os.makedirs(FILES_ROOT, exist_ok=True)
-        WORKSPACE_FILE = os.path.join(FILES_ROOT, "workspace.json")
+        SESSIONS_ROOT = os.path.join(FILES_ROOT, "sessions")
 
-    # Clear workspace if --clean flag is provided
-    if args.clean:
-        print("Clearing workspace...")
-        default_workspace = get_default_workspace()
-        with open(WORKSPACE_FILE, "w") as f:
-            json.dump(default_workspace, f, indent=2)
-        print("Workspace cleared.")
+    # Ensure sessions directory exists
+    os.makedirs(SESSIONS_ROOT, exist_ok=True)
 
     url = f"http://localhost:{args.port}"
-    print(f"Starting Productive server...")
-    print(f"Config directory: {CONFIG_DIR}")
-    print(f"Working directory: {FILES_ROOT}")
-    print(f"Opening {url} in your browser...")
+    logger.info(f"Starting Productive server...")
+    logger.info(f"Config directory: {CONFIG_DIR}")
+    logger.info(f"Sessions directory: {SESSIONS_ROOT}")
+    logger.info(f"Opening {url} in your browser...")
 
     # Open browser after a short delay to let the server start
     if not args.no_browser:

@@ -1,3 +1,6 @@
+import json
+import logging
+
 import nbformat
 from nbformat.v4 import new_notebook, new_markdown_cell, new_code_cell
 from nbconvert import HTMLExporter
@@ -6,7 +9,8 @@ from e2b_code_interpreter import Sandbox
 from transformers import AutoTokenizer
 from traitlets.config import Config
 from jupyter_handler import JupyterNotebook
-import json
+
+logger = logging.getLogger(__name__)
 
 
 TOOLS = [
@@ -33,7 +37,7 @@ MAX_TURNS = 40
 
 
 def execute_code(sbx, code):
-    execution = sbx.run_code(code, on_stdout=lambda data: print('stdout:', data))
+    execution = sbx.run_code(code, on_stdout=lambda data: logger.debug('stdout: %s', data))
     output = ""
     if len(execution.logs.stdout) > 0:
         output += "\n".join(execution.logs.stdout)

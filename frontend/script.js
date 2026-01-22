@@ -1,6 +1,20 @@
 // State management
 let tabCounter = 1;
 let activeTabId = 0;
+let currentSession = null;  // Name of the current session
+
+// Fetch random isotope name from backend
+async function generateSessionName() {
+    try {
+        const response = await fetch('/api/sessions/random-name');
+        const data = await response.json();
+        return data.name;
+    } catch (error) {
+        // Fallback to timestamp if API fails
+        return `session-${Date.now()}`;
+    }
+}
+
 let settings = {
     // New provider/model structure
     providers: {},  // providerId -> {name, endpoint, token}
@@ -57,8 +71,19 @@ let saveWorkspaceTimer = null;
 document.addEventListener('DOMContentLoaded', async () => {
     await loadSettings();
     applyTheme(settings.themeColor || 'forest');
-    await loadWorkspace();
     initializeEventListeners();
+    initializeSessionListeners();
+
+    // Check if we have a session selected
+    const sessionsData = await fetchSessions();
+    if (sessionsData.current) {
+        // Session already selected (from backend state)
+        currentSession = sessionsData.current;
+        await onSessionSelected(currentSession);
+    } else {
+        // Show session selector
+        showSessionSelector(sessionsData.sessions);
+    }
 });
 
 function initializeEventListeners() {
@@ -177,6 +202,364 @@ function initializeEventListeners() {
                 // Update hidden input
                 const themeValue = themeOption.dataset.theme;
                 document.getElementById('setting-theme-color').value = themeValue;
+            }
+        });
+    }
+}
+
+// ============================================
+// Session Management
+// ============================================
+
+async function fetchSessions() {
+    try {
+        const response = await fetch('/api/sessions');
+        if (response.ok) {
+            return await response.json();
+        }
+    } catch (e) {
+        console.error('Failed to fetch sessions:', e);
+    }
+    return { sessions: [], current: null };
+}
+
+function showSessionSelector(sessions) {
+    const selector = document.getElementById('sessionSelector');
+    const welcome = document.getElementById('welcomeMessage');
+    const sessionIndicator = document.getElementById('sessionIndicator');
+    const inputArea = document.getElementById('commandInputArea');
+
+    // Show welcome message and session selector
+    if (welcome) welcome.style.display = 'block';
+    if (selector) selector.style.display = 'block';
+    if (sessionIndicator) sessionIndicator.style.display = 'none';
+    if (inputArea) inputArea.style.display = 'none';
+
+    // Populate existing sessions dropdown
+    const select = document.getElementById('existingSessionSelect');
+    if (select) {
+        select.innerHTML = '<option value="">-- Select session --</option>';
+        sessions.forEach(session => {
+            const option = document.createElement('option');
+            option.value = session.name;
+            option.textContent = `${session.name} (${formatDate(session.modified)})`;
+            select.appendChild(option);
+        });
+    }
+}
+
+function hideSessionSelector() {
+    const selector = document.getElementById('sessionSelector');
+    const welcome = document.getElementById('welcomeMessage');
+    const sessionIndicator = document.getElementById('sessionIndicator');
+    const inputArea = document.getElementById('commandInputArea');
+
+    // Hide session selector, keep welcome visible, show session indicator and input
+    if (selector) selector.style.display = 'none';
+    if (welcome) welcome.style.display = 'block';
+    if (sessionIndicator) sessionIndicator.style.display = 'block';
+    if (inputArea) inputArea.style.display = 'block';
+}
+
+async function onSessionSelected(sessionName) {
+    currentSession = sessionName;
+    hideSessionSelector();
+
+    // Update session name display
+    const nameEl = document.getElementById('currentSessionName');
+    if (nameEl) nameEl.textContent = sessionName;
+
+    const renameInput = document.getElementById('currentSessionRename');
+    if (renameInput) renameInput.value = sessionName;
+
+    // Load workspace for this session
+    await loadWorkspace();
+
+    // Refresh sessions panel list
+    await refreshSessionsList();
+}
+
+async function createSession(name) {
+    try {
+        const response = await fetch('/api/sessions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name })
+        });
+        if (response.ok) {
+            const data = await response.json();
+            await onSessionSelected(data.name);
+            return true;
+        } else {
+            const error = await response.json();
+            alert(error.detail || 'Failed to create session');
+        }
+    } catch (e) {
+        console.error('Failed to create session:', e);
+        alert('Failed to create session');
+    }
+    return false;
+}
+
+async function selectSession(name) {
+    try {
+        const response = await fetch('/api/sessions/select', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name })
+        });
+        if (response.ok) {
+            // Reload the page to reset all state
+            window.location.reload();
+            return true;
+        } else {
+            const error = await response.json();
+            alert(error.detail || 'Failed to select session');
+        }
+    } catch (e) {
+        console.error('Failed to select session:', e);
+        alert('Failed to select session');
+    }
+    return false;
+}
+
+async function renameSession(oldName, newName) {
+    try {
+        const response = await fetch('/api/sessions/rename', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ oldName, newName })
+        });
+        if (response.ok) {
+            const data = await response.json();
+            currentSession = data.name;
+
+            // Update displays
+            const nameEl = document.getElementById('currentSessionName');
+            if (nameEl) nameEl.textContent = data.name;
+
+            await refreshSessionsList();
+            return true;
+        } else {
+            const error = await response.json();
+            alert(error.detail || 'Failed to rename session');
+        }
+    } catch (e) {
+        console.error('Failed to rename session:', e);
+        alert('Failed to rename session');
+    }
+    return false;
+}
+
+function openSessionsPanel() {
+    const sessionsBtn = document.getElementById('sessionsBtn');
+    if (sessionsBtn) {
+        sessionsBtn.click();
+    }
+}
+
+async function refreshSessionsList() {
+    const sessionsData = await fetchSessions();
+    const listEl = document.getElementById('sessionsList');
+
+    // Update the current session rename input
+    const renameInput = document.getElementById('currentSessionRename');
+    if (renameInput && currentSession) {
+        renameInput.value = currentSession;
+    }
+
+    if (!listEl) return;
+
+    if (sessionsData.sessions.length === 0) {
+        listEl.innerHTML = '<div class="sessions-loading">No other sessions</div>';
+        return;
+    }
+
+    listEl.innerHTML = '';
+    sessionsData.sessions.forEach(session => {
+        const item = document.createElement('div');
+        item.className = 'sessions-list-item' + (session.name === currentSession ? ' current' : '');
+
+        const isCurrent = session.name === currentSession;
+        item.innerHTML = `
+            <span class="sessions-list-item-name">${escapeHtml(session.name)}</span>
+            <span class="sessions-list-item-date">${formatDate(session.modified)}</span>
+            ${!isCurrent ? `<button class="sessions-delete-btn" title="Delete session">×</button>` : ''}
+        `;
+
+        if (!isCurrent) {
+            // Click on name/date to select
+            item.querySelector('.sessions-list-item-name').addEventListener('click', () => selectSession(session.name));
+            item.querySelector('.sessions-list-item-date').addEventListener('click', () => selectSession(session.name));
+
+            // Click on delete button to delete
+            const deleteBtn = item.querySelector('.sessions-delete-btn');
+            if (deleteBtn) {
+                deleteBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    deleteSession(session.name);
+                });
+            }
+        }
+
+        listEl.appendChild(item);
+    });
+}
+
+async function deleteSession(sessionName) {
+    if (!confirm(`Delete session "${sessionName}"? This cannot be undone.`)) {
+        return;
+    }
+
+    try {
+        const response = await fetch(`/api/sessions/${encodeURIComponent(sessionName)}`, {
+            method: 'DELETE'
+        });
+
+        if (!response.ok) {
+            try {
+                const error = await response.json();
+                alert(error.detail || 'Failed to delete session');
+            } catch {
+                alert('Failed to delete session');
+            }
+            return;
+        }
+
+        // Refresh the sessions list in the panel
+        refreshSessionsList();
+
+        // Also refresh the welcome page dropdown
+        const sessionsData = await fetchSessions();
+        const select = document.getElementById('existingSessionSelect');
+        if (select) {
+            select.innerHTML = '<option value="">-- Select session --</option>';
+            sessionsData.sessions.forEach(session => {
+                const option = document.createElement('option');
+                option.value = session.name;
+                option.textContent = `${session.name} (${formatDate(session.modified)})`;
+                select.appendChild(option);
+            });
+        }
+    } catch (error) {
+        console.error('Error deleting session:', error);
+        alert('Failed to delete session');
+    }
+}
+
+function formatDate(timestamp) {
+    const date = new Date(timestamp * 1000);
+    const now = new Date();
+    const diff = now - date;
+
+    if (diff < 60000) return 'just now';
+    if (diff < 3600000) return Math.floor(diff / 60000) + 'm ago';
+    if (diff < 86400000) return Math.floor(diff / 3600000) + 'h ago';
+    if (diff < 604800000) return Math.floor(diff / 86400000) + 'd ago';
+
+    return date.toLocaleDateString();
+}
+
+function initializeSessionListeners() {
+    // Welcome page session selector
+    const createBtn = document.getElementById('createSessionBtn');
+    const newNameInput = document.getElementById('newSessionName');
+    const existingSelect = document.getElementById('existingSessionSelect');
+
+    // Pre-populate with a cool random name
+    if (newNameInput) {
+        generateSessionName().then(name => newNameInput.value = name);
+    }
+
+    // Regenerate button
+    const regenerateBtn = document.getElementById('regenerateNameBtn');
+    if (regenerateBtn && newNameInput) {
+        regenerateBtn.addEventListener('click', async () => {
+            newNameInput.value = await generateSessionName();
+        });
+    }
+
+    if (createBtn) {
+        createBtn.addEventListener('click', async () => {
+            const name = newNameInput?.value.trim();
+            if (name) {
+                createSession(name);
+            } else {
+                // Auto-generate name
+                createSession(await generateSessionName());
+            }
+        });
+    }
+
+    if (newNameInput) {
+        newNameInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                createBtn?.click();
+            }
+        });
+    }
+
+    if (existingSelect) {
+        existingSelect.addEventListener('change', () => {
+            const name = existingSelect.value;
+            if (name) {
+                selectSession(name);
+            }
+        });
+    }
+
+    // Sessions panel handlers are set up at the end of the file with other panels
+
+    // Panel rename button
+    const renameBtn = document.getElementById('renameSessionBtn');
+    const renameInput = document.getElementById('currentSessionRename');
+
+    if (renameBtn && renameInput) {
+        renameBtn.addEventListener('click', () => {
+            const newName = renameInput.value.trim();
+            if (newName && newName !== currentSession) {
+                renameSession(currentSession, newName);
+            }
+        });
+    }
+
+    // Panel create new session
+    const panelCreateBtn = document.getElementById('panelCreateSessionBtn');
+    const panelNewNameInput = document.getElementById('panelNewSessionName');
+    const panelRegenerateBtn = document.getElementById('panelRegenerateNameBtn');
+
+    // Pre-populate panel input with cool name too
+    if (panelNewNameInput) {
+        generateSessionName().then(name => panelNewNameInput.value = name);
+    }
+
+    // Panel regenerate button
+    if (panelRegenerateBtn && panelNewNameInput) {
+        panelRegenerateBtn.addEventListener('click', async () => {
+            panelNewNameInput.value = await generateSessionName();
+        });
+    }
+
+    if (panelCreateBtn) {
+        panelCreateBtn.addEventListener('click', async () => {
+            const name = panelNewNameInput?.value.trim();
+            if (name) {
+                // Create and switch to new session
+                try {
+                    const response = await fetch('/api/sessions', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name })
+                    });
+                    if (response.ok) {
+                        window.location.reload();
+                    } else {
+                        const error = await response.json();
+                        alert(error.detail || 'Failed to create session');
+                    }
+                } catch (e) {
+                    alert('Failed to create session');
+                }
             }
         });
     }
@@ -380,6 +763,40 @@ function closeTab(tabId) {
     }
 }
 
+function showProgressWidget(chatContainer) {
+    // Remove any existing progress widget
+    hideProgressWidget(chatContainer);
+
+    const widget = document.createElement('div');
+    widget.className = 'progress-widget';
+    widget.innerHTML = `
+        <div class="progress-spinner">
+            <span></span>
+            <span></span>
+            <span></span>
+        </div>
+        <span class="progress-text">Generating...</span>
+    `;
+    chatContainer.appendChild(widget);
+    scrollChatToBottom(chatContainer);
+    return widget;
+}
+
+function hideProgressWidget(chatContainer) {
+    const widget = chatContainer.querySelector('.progress-widget');
+    if (widget) {
+        widget.remove();
+    }
+}
+
+function scrollChatToBottom(chatContainer) {
+    // The actual scrolling container is .notebook-body, not .chat-container
+    const notebookBody = chatContainer.closest('.notebook-body');
+    if (notebookBody) {
+        notebookBody.scrollTop = notebookBody.scrollHeight;
+    }
+}
+
 async function sendMessage(tabId) {
     const content = document.querySelector(`[data-content-id="${tabId}"]`);
     if (!content) return;
@@ -405,6 +822,15 @@ async function sendMessage(tabId) {
     userMsg.className = 'message user';
     userMsg.innerHTML = `<div class="message-content">${parseMarkdown(message.trim())}</div>`;
     chatContainer.appendChild(userMsg);
+
+    // Scroll the notebook body (the actual scrolling container) to bottom
+    const notebookBody = chatContainer.closest('.notebook-body');
+    if (notebookBody) {
+        notebookBody.scrollTop = notebookBody.scrollHeight;
+    }
+
+    // Show progress widget while waiting for response
+    showProgressWidget(chatContainer);
 
     // Generate a title for the notebook if this is the first message and not command center
     if (isFirstMessage && tabId !== 0) {
@@ -599,11 +1025,13 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                 endpoint: modelConfig.endpoint,
                 token: modelConfig.token || null,
                 model: modelConfig.model,
+                extra_params: modelConfig.extraParams || null,
                 e2b_key: currentSettings.e2bKey || null,
                 serper_key: currentSettings.serperKey || null,
                 research_sub_agent_model: researchSubAgentConfig?.model || null,
                 research_sub_agent_endpoint: researchSubAgentConfig?.endpoint || null,
                 research_sub_agent_token: researchSubAgentConfig?.token || null,
+                research_sub_agent_extra_params: researchSubAgentConfig?.extraParams || null,
                 research_parallel_workers: currentSettings.researchParallelWorkers || null,
                 research_max_websites: currentSettings.researchMaxWebsites || null,
                 notebook_id: tabId.toString(),  // Send unique tab ID for sandbox sessions
@@ -620,6 +1048,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
         let buffer = '';
         let fullResponse = '';
         let currentMessageEl = null;
+        let progressHidden = false;
 
         while (true) {
             const { done, value } = await reader.read();
@@ -633,6 +1062,12 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                 if (line.startsWith('data: ')) {
                     const data = JSON.parse(line.slice(6));
 
+                    // Hide progress widget on first meaningful response
+                    if (!progressHidden && data.type !== 'generating' && data.type !== 'retry') {
+                        hideProgressWidget(chatContainer);
+                        progressHidden = true;
+                    }
+
                     // Handle different message types from backend
                     if (data.type === 'thinking') {
                         // Assistant thinking - create message if not exists
@@ -640,31 +1075,31 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                             currentMessageEl = createAssistantMessage(chatContainer);
                         }
                         appendToMessage(currentMessageEl, parseMarkdown(data.content));
-                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                        scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'code') {
                         // Code execution result - update the last code cell
                         updateLastCodeCell(chatContainer, data.output, data.error, data.images);
                         currentMessageEl = null;  // Reset for next thinking
-                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                        scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'code_start') {
                         // Code cell starting execution - show with spinner
                         createCodeCell(chatContainer, data.code, null, false, true);
                         currentMessageEl = null;
-                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                        scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'upload') {
                         // File upload notification
                         createUploadMessage(chatContainer, data.paths, data.output);
                         currentMessageEl = null;
-                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                        scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'download') {
                         // File download notification
                         createDownloadMessage(chatContainer, data.paths, data.output);
                         currentMessageEl = null;
-                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                        scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'generating') {
                         // Still generating - no action needed
@@ -720,27 +1155,27 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                             <div class="report-content">${html}</div>
                         `;
                         chatContainer.appendChild(resultDiv);
-                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                        scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'status') {
                         // Research status update
                         createStatusMessage(chatContainer, data.message, data.iteration, data.total_iterations);
-                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                        scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'queries') {
                         // Research queries generated
                         createQueriesMessage(chatContainer, data.queries, data.iteration);
-                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                        scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'progress') {
                         // Research progress
                         updateProgress(chatContainer, data.message, data.websites_visited, data.max_websites);
-                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                        scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'source') {
                         // Research source found - now includes query grouping
                         createSourceMessage(chatContainer, data);
-                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                        scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'query_stats') {
                         // Update query statistics
@@ -753,12 +1188,12 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                     } else if (data.type === 'assessment') {
                         // Research completeness assessment
                         createAssessmentMessage(chatContainer, data.sufficient, data.missing_aspects, data.findings_count, data.reasoning);
-                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                        scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'report') {
                         // Final research report
                         createReportMessage(chatContainer, data.content, data.sources_count, data.websites_visited);
-                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                        scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'content') {
                         // Regular streaming content (non-code notebooks)
@@ -767,7 +1202,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         }
                         fullResponse += data.content;
                         appendToMessage(currentMessageEl, parseMarkdown(fullResponse));
-                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                        scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'launch') {
                         // Tool-based notebook launch from command center
@@ -829,7 +1264,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         infoDiv.innerHTML = `<em>${escapeHtml(data.content)}</em>`;
                         infoDiv.style.color = 'var(--theme-accent)';
                         chatContainer.appendChild(infoDiv);
-                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                        scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'retry') {
                         // Show retry indicator
@@ -842,12 +1277,13 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         errorDiv.className = 'message assistant';
                         errorDiv.innerHTML = `<div class="message-content" style="color: #c62828;">Error: ${escapeHtml(data.content)}</div>`;
                         chatContainer.appendChild(errorDiv);
-                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                        scrollChatToBottom(chatContainer);
                     }
                 }
             }
         }
     } catch (error) {
+        hideProgressWidget(chatContainer);
         const errorDiv = document.createElement('div');
         errorDiv.className = 'message assistant';
         errorDiv.innerHTML = `<div class="message-content" style="color: #c62828;">Connection error: ${escapeHtml(error.message)}</div>`;
@@ -1023,7 +1459,7 @@ function showActionWidget(chatContainer, action, message, targetTabId, taskId = 
         </div>
         <div class="action-widget-body">
             <div class="section-label">QUERY</div>
-            <div class="section-content">${escapeHtml(message)}</div>
+            <div class="section-content">${parseMarkdown(message)}</div>
         </div>
     `;
 
@@ -1037,7 +1473,7 @@ function showActionWidget(chatContainer, action, message, targetTabId, taskId = 
     clickableArea.addEventListener('click', clickHandler);
 
     chatContainer.appendChild(widget);
-    chatContainer.scrollTop = chatContainer.scrollHeight;
+    scrollChatToBottom(chatContainer);
 
     // Store widget for later updates
     actionWidgets[targetTabId] = widget;
@@ -1209,7 +1645,7 @@ function showRetryIndicator(chatContainer, data) {
         </div>
     `;
     chatContainer.appendChild(retryDiv);
-    chatContainer.scrollTop = chatContainer.scrollHeight;
+    scrollChatToBottom(chatContainer);
 
     // Start countdown
     let remaining = data.delay;
@@ -1524,7 +1960,7 @@ function renderActionWidget(data) {
 
     let bodyHtml = `
         <div class="section-label">QUERY</div>
-        <div class="section-content">${escapeHtml(data.query || '')}</div>
+        <div class="section-content">${parseMarkdown(data.query || '')}</div>
     `;
 
     // Add result section if present
@@ -2170,17 +2606,19 @@ function deleteProvider(providerId) {
 // Show add/edit model dialog
 function showModelDialog(modelId = null) {
     const isEdit = !!modelId;
-    const model = isEdit ? settings.models[modelId] : { name: '', providerId: '', modelId: '' };
+    const model = isEdit ? settings.models[modelId] : { name: '', providerId: '', modelId: '', extraParams: null };
 
     const dialog = document.getElementById('model-dialog');
     const title = document.getElementById('model-dialog-title');
     const nameInput = document.getElementById('model-name');
     const providerSelect = document.getElementById('model-provider');
     const modelIdInput = document.getElementById('model-model-id');
+    const extraParamsInput = document.getElementById('model-extra-params');
 
     title.textContent = isEdit ? 'Edit Model' : 'Add Model';
     nameInput.value = model.name;
     modelIdInput.value = model.modelId;
+    extraParamsInput.value = model.extraParams ? JSON.stringify(model.extraParams, null, 2) : '';
 
     // Populate provider dropdown
     providerSelect.innerHTML = '<option value="">-- Select Provider --</option>';
@@ -2209,13 +2647,25 @@ function saveModelFromDialog() {
     const name = document.getElementById('model-name').value.trim();
     const providerId = document.getElementById('model-provider').value;
     const apiModelId = document.getElementById('model-model-id').value.trim();
+    const extraParamsStr = document.getElementById('model-extra-params').value.trim();
 
     if (!name || !providerId || !apiModelId) {
-        alert('All fields are required');
+        alert('Name, provider, and model ID are required');
         return;
     }
 
-    settings.models[modelId] = { name, providerId, modelId: apiModelId };
+    // Parse extra params if provided
+    let extraParams = null;
+    if (extraParamsStr) {
+        try {
+            extraParams = JSON.parse(extraParamsStr);
+        } catch (e) {
+            alert('Invalid JSON in extra parameters: ' + e.message);
+            return;
+        }
+    }
+
+    settings.models[modelId] = { name, providerId, modelId: apiModelId, extraParams };
     hideModelDialog();
     renderModelsList();
     populateModelDropdowns();
@@ -2439,7 +2889,7 @@ function getSettings() {
 }
 
 // Resolve model configuration for a notebook type
-// Returns { endpoint, token, model } or null if not configured
+// Returns { endpoint, token, model, extraParams } or null if not configured
 function resolveModelConfig(notebookType) {
     const modelId = settings.notebooks?.[notebookType];
     if (!modelId) return null;
@@ -2453,7 +2903,8 @@ function resolveModelConfig(notebookType) {
     return {
         endpoint: provider.endpoint,
         token: provider.token,
-        model: model.modelId
+        model: model.modelId,
+        extraParams: model.extraParams || null
     };
 }
 
@@ -2470,7 +2921,8 @@ function getDefaultModelConfig() {
     return {
         endpoint: provider.endpoint,
         token: provider.token,
-        model: model.modelId
+        model: model.modelId,
+        extraParams: model.extraParams || null
     };
 }
 
@@ -2647,6 +3099,11 @@ if (debugBtn) {
         if (filesPanel) filesPanel.classList.remove('active');
         if (filesBtn) filesBtn.classList.remove('active');
         appContainer.classList.remove('files-panel-open');
+        const sessionsPanel = document.getElementById('sessionsPanel');
+        const sessionsBtn = document.getElementById('sessionsBtn');
+        if (sessionsPanel) sessionsPanel.classList.remove('active');
+        if (sessionsBtn) sessionsBtn.classList.remove('active');
+        appContainer.classList.remove('sessions-panel-open');
 
         // Toggle debug panel
         debugPanel.classList.toggle('active');
@@ -2743,6 +3200,11 @@ if (settingsBtn) {
         if (filesPanel) filesPanel.classList.remove('active');
         if (filesBtn) filesBtn.classList.remove('active');
         appContainer.classList.remove('files-panel-open');
+        const sessionsPanel = document.getElementById('sessionsPanel');
+        const sessionsBtn = document.getElementById('sessionsBtn');
+        if (sessionsPanel) sessionsPanel.classList.remove('active');
+        if (sessionsBtn) sessionsBtn.classList.remove('active');
+        appContainer.classList.remove('sessions-panel-open');
 
         openSettings(); // Populate form fields with current values
         settingsPanel.classList.add('active');
@@ -2934,6 +3396,11 @@ if (filesBtn) {
         debugPanel.classList.remove('active');
         debugBtn.classList.remove('active');
         appContainer.classList.remove('panel-open');
+        const sessionsPanel = document.getElementById('sessionsPanel');
+        const sessionsBtn = document.getElementById('sessionsBtn');
+        if (sessionsPanel) sessionsPanel.classList.remove('active');
+        if (sessionsBtn) sessionsBtn.classList.remove('active');
+        appContainer.classList.remove('sessions-panel-open');
 
         // Toggle files panel
         filesPanel.classList.toggle('active');
@@ -2969,6 +3436,47 @@ if (filesRefresh) {
 if (showHiddenFiles) {
     showHiddenFiles.addEventListener('change', () => {
         loadFileTree();
+    });
+}
+
+// Sessions panel (same pattern as Files/Settings/Debug panels)
+const sessionsPanel = document.getElementById('sessionsPanel');
+const sessionsPanelClose = document.getElementById('sessionsPanelClose');
+const sessionsBtn = document.getElementById('sessionsBtn');
+
+if (sessionsBtn && sessionsPanel) {
+    sessionsBtn.addEventListener('click', () => {
+        const isOpening = !sessionsPanel.classList.contains('active');
+
+        // Close other panels first
+        settingsPanel.classList.remove('active');
+        settingsBtn.classList.remove('active');
+        debugPanel.classList.remove('active');
+        debugBtn.classList.remove('active');
+        filesPanel.classList.remove('active');
+        if (filesBtn) filesBtn.classList.remove('active');
+        appContainer.classList.remove('panel-open');
+        appContainer.classList.remove('files-panel-open');
+
+        // Toggle sessions panel
+        sessionsPanel.classList.toggle('active');
+        sessionsBtn.classList.toggle('active');
+
+        // Shift content when opening, unshift when closing
+        if (isOpening) {
+            appContainer.classList.add('sessions-panel-open');
+            refreshSessionsList();
+        } else {
+            appContainer.classList.remove('sessions-panel-open');
+        }
+    });
+}
+
+if (sessionsPanelClose) {
+    sessionsPanelClose.addEventListener('click', () => {
+        sessionsPanel.classList.remove('active');
+        sessionsBtn.classList.remove('active');
+        appContainer.classList.remove('sessions-panel-open');
     });
 }
 

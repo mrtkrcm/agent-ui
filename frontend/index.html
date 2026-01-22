@@ -7,7 +7,7 @@
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism.min.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
-    <link rel="stylesheet" href="style.css?v=17">
+    <link rel="stylesheet" href="style.css?v=35">
 </head>
 <body>
     <div class="app-container">
@@ -26,6 +26,7 @@
                 </div>
             </div>
             <div class="tab-bar-spacer"></div>
+            <button class="sessions-btn" id="sessionsBtn">SESSIONS</button>
             <button class="files-btn" id="filesBtn">FILES</button>
             <button class="debug-btn" id="debugBtn">DEBUG</button>
             <button class="settings-btn" id="settingsBtn">SETTINGS</button>
@@ -52,74 +53,99 @@
 
                     <div class="notebook-body">
                         <div class="chat-container" id="messages-command">
-                            <div class="welcome-message">
+                            <div class="welcome-message" id="welcomeMessage">
                                 <p>Welcome to Productive — an AI interface with specialized notebooks.</p>
-                                <p>The assistant can automatically open specialized notebooks for different tasks:</p>
-                                <ul>
-                                    <li><strong style="color: var(--theme-accent)">BASE</strong> — Basic tasks with search</li>
-                                    <li><strong style="color: var(--theme-accent)">CODE</strong> — Programming and data analysis</li>
-                                    <li><strong style="color: var(--theme-accent)">RESEARCH</strong> — Deep research and information gathering</li>
-                                    <li><strong style="color: var(--theme-accent)">COMPUTER</strong> <em>(coming soon)</em> — Computer control and automation</li>
-                                    <li><strong style="color: var(--theme-accent)">IMAGE</strong> <em>(coming soon)</em> — Image generation and editing</li>
-                                </ul>
-                                <div class="workflow-diagram">
-                                    <svg class="diagram-svg" viewBox="0 0 500 180" preserveAspectRatio="xMidYMid meet">
-                                        <defs>
-                                            <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-                                                <polygon points="0 0, 8 3, 0 6" fill="var(--theme-accent)" />
-                                            </marker>
-                                        </defs>
 
-                                        <!-- Task Center Box -->
-                                        <rect x="20" y="10" width="180" height="160" rx="4" fill="#fafafa" stroke="#e0e0e0" stroke-width="1"/>
-                                        <text x="110" y="28" text-anchor="middle" font-size="11" font-weight="600" fill="var(--theme-accent)">TASK CENTER</text>
+                                <div class="session-selector" id="sessionSelector">
+                                    <div class="session-selector-form">
+                                        <div class="session-new">
+                                            <label>New session:</label>
+                                            <div class="session-new-input">
+                                                <div class="session-input-wrapper">
+                                                    <input type="text" id="newSessionName" placeholder="Session name..." />
+                                                    <button type="button" class="session-regenerate-btn" id="regenerateNameBtn" title="Generate new name">↻</button>
+                                                </div>
+                                                <button id="createSessionBtn">START</button>
+                                            </div>
+                                        </div>
 
-                                        <!-- User Message -->
-                                        <rect x="35" y="40" width="150" height="24" rx="3" fill="white" stroke="var(--theme-accent)" stroke-width="1"/>
-                                        <text x="110" y="56" text-anchor="middle" font-size="9" fill="#333">User input</text>
-
-                                        <!-- Task Widget (combined task + report) -->
-                                        <rect x="35" y="74" width="150" height="86" rx="3" fill="white" stroke="#ccc" stroke-width="1"/>
-                                        <rect x="35" y="74" width="150" height="20" rx="3" fill="var(--theme-accent)"/>
-                                        <text x="110" y="88" text-anchor="middle" font-size="9" font-weight="500" fill="white">TASK</text>
-                                        <text x="110" y="115" text-anchor="middle" font-size="9" fill="#666">processing...</text>
-                                        <line x1="45" y1="130" x2="175" y2="130" stroke="#eee" stroke-width="1"/>
-                                        <text x="110" y="150" text-anchor="middle" font-size="9" fill="#333">Report summary</text>
-
-                                        <!-- Notebook Box -->
-                                        <rect x="300" y="10" width="180" height="160" rx="4" fill="#fafafa" stroke="#e0e0e0" stroke-width="1"/>
-                                        <text x="390" y="28" text-anchor="middle" font-size="11" font-weight="600" fill="var(--theme-accent)">NOTEBOOK</text>
-
-                                        <!-- Query (top of notebook) -->
-                                        <rect x="315" y="40" width="150" height="24" rx="3" fill="white" stroke="var(--theme-accent)" stroke-width="1"/>
-                                        <text x="390" y="56" text-anchor="middle" font-size="9" fill="#333">Query</text>
-
-                                        <!-- Intermediate steps (faded) -->
-                                        <rect x="315" y="72" width="150" height="14" rx="2" fill="#f5f5f5" stroke="#e8e8e8" stroke-width="1"/>
-                                        <text x="390" y="82" text-anchor="middle" font-size="8" fill="#aaa">step 1</text>
-                                        <rect x="315" y="90" width="150" height="14" rx="2" fill="#f8f8f8" stroke="#eee" stroke-width="1"/>
-                                        <text x="390" y="100" text-anchor="middle" font-size="8" fill="#bbb">step 2</text>
-                                        <rect x="315" y="108" width="150" height="14" rx="2" fill="#fbfbfb" stroke="#f0f0f0" stroke-width="1"/>
-                                        <text x="390" y="118" text-anchor="middle" font-size="8" fill="#ccc">...</text>
-
-                                        <!-- Report (bottom of notebook) - aligned with Task report area at y=145 -->
-                                        <rect x="315" y="130" width="150" height="30" rx="3" fill="white" stroke="var(--theme-accent)" stroke-width="1"/>
-                                        <text x="390" y="150" text-anchor="middle" font-size="9" fill="#333">Report</text>
-
-                                        <!-- Arrows (drawn last to be on top) -->
-                                        <!-- Arrow from Task to Query (straight with corners) -->
-                                        <polyline points="185,84 250,84 250,52 307,52" fill="none" stroke="var(--theme-accent)" stroke-width="1.5" marker-end="url(#arrowhead)" stroke-dasharray="4,2"/>
-
-                                        <!-- Arrow from Report back to Task (straight horizontal) -->
-                                        <line x1="315" y1="150" x2="193" y2="150" stroke="var(--theme-accent)" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-                                    </svg>
+                                        <div class="session-existing">
+                                            <label>Or continue:</label>
+                                            <select id="existingSessionSelect">
+                                                <option value="">-- Select session --</option>
+                                            </select>
+                                        </div>
+                                    </div>
                                 </div>
-                                <p>When a notebook is opened, you'll see a widget you can click to jump to it. A pulsing dot on the tab indicates active generation.</p>
+
+                                <div class="welcome-explanation">
+                                    <p>The assistant can automatically open specialized notebooks for different tasks:</p>
+                                    <ul>
+                                        <li><strong style="color: var(--theme-accent)">BASE</strong> — Basic tasks with search</li>
+                                        <li><strong style="color: var(--theme-accent)">CODE</strong> — Programming and data analysis</li>
+                                        <li><strong style="color: var(--theme-accent)">RESEARCH</strong> — Deep research and information gathering</li>
+                                        <li><strong style="color: var(--theme-accent)">COMPUTER</strong> <em>(coming soon)</em> — Computer control and automation</li>
+                                        <li><strong style="color: var(--theme-accent)">IMAGE</strong> <em>(coming soon)</em> — Image generation and editing</li>
+                                    </ul>
+                                    <div class="workflow-diagram">
+                                        <svg class="diagram-svg" viewBox="0 0 500 180" preserveAspectRatio="xMidYMid meet">
+                                            <defs>
+                                                <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                                                    <polygon points="0 0, 8 3, 0 6" fill="var(--theme-accent)" />
+                                                </marker>
+                                            </defs>
+
+                                            <!-- Task Center Box -->
+                                            <rect x="20" y="10" width="180" height="160" rx="4" fill="#fafafa" stroke="#e0e0e0" stroke-width="1"/>
+                                            <text x="110" y="28" text-anchor="middle" font-size="11" font-weight="600" fill="var(--theme-accent)">TASK CENTER</text>
+
+                                            <!-- User Message -->
+                                            <rect x="35" y="40" width="150" height="24" rx="3" fill="white" stroke="var(--theme-accent)" stroke-width="1"/>
+                                            <text x="110" y="56" text-anchor="middle" font-size="9" fill="#333">User input</text>
+
+                                            <!-- Task Widget (combined task + report) -->
+                                            <rect x="35" y="74" width="150" height="86" rx="3" fill="white" stroke="#ccc" stroke-width="1"/>
+                                            <rect x="35" y="74" width="150" height="20" rx="3" fill="var(--theme-accent)"/>
+                                            <text x="110" y="88" text-anchor="middle" font-size="9" font-weight="500" fill="white">TASK</text>
+                                            <text x="110" y="115" text-anchor="middle" font-size="9" fill="#666">processing...</text>
+                                            <line x1="45" y1="130" x2="175" y2="130" stroke="#eee" stroke-width="1"/>
+                                            <text x="110" y="150" text-anchor="middle" font-size="9" fill="#333">Report summary</text>
+
+                                            <!-- Notebook Box -->
+                                            <rect x="300" y="10" width="180" height="160" rx="4" fill="#fafafa" stroke="#e0e0e0" stroke-width="1"/>
+                                            <text x="390" y="28" text-anchor="middle" font-size="11" font-weight="600" fill="var(--theme-accent)">NOTEBOOK</text>
+
+                                            <!-- Query (top of notebook) -->
+                                            <rect x="315" y="40" width="150" height="24" rx="3" fill="white" stroke="var(--theme-accent)" stroke-width="1"/>
+                                            <text x="390" y="56" text-anchor="middle" font-size="9" fill="#333">Query</text>
+
+                                            <!-- Intermediate steps (faded) -->
+                                            <rect x="315" y="72" width="150" height="14" rx="2" fill="#f5f5f5" stroke="#e8e8e8" stroke-width="1"/>
+                                            <text x="390" y="82" text-anchor="middle" font-size="8" fill="#aaa">step 1</text>
+                                            <rect x="315" y="90" width="150" height="14" rx="2" fill="#f8f8f8" stroke="#eee" stroke-width="1"/>
+                                            <text x="390" y="100" text-anchor="middle" font-size="8" fill="#bbb">step 2</text>
+                                            <rect x="315" y="108" width="150" height="14" rx="2" fill="#fbfbfb" stroke="#f0f0f0" stroke-width="1"/>
+                                            <text x="390" y="118" text-anchor="middle" font-size="8" fill="#ccc">...</text>
+
+                                            <!-- Report (bottom of notebook) - aligned with Task report area at y=145 -->
+                                            <rect x="315" y="130" width="150" height="30" rx="3" fill="white" stroke="var(--theme-accent)" stroke-width="1"/>
+                                            <text x="390" y="150" text-anchor="middle" font-size="9" fill="#333">Report</text>
+
+                                            <!-- Arrows (drawn last to be on top) -->
+                                            <!-- Arrow from Task to Query (straight with corners) -->
+                                            <polyline points="185,84 250,84 250,52 307,52" fill="none" stroke="var(--theme-accent)" stroke-width="1.5" marker-end="url(#arrowhead)" stroke-dasharray="4,2"/>
+
+                                            <!-- Arrow from Report back to Task (straight horizontal) -->
+                                            <line x1="315" y1="150" x2="193" y2="150" stroke="var(--theme-accent)" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+                                        </svg>
+                                    </div>
+                                    <p>When a notebook is opened, you'll see a widget you can click to jump to it. A pulsing dot on the tab indicates active generation.</p>
+                                </div>
                             </div>
                         </div>
                     </div>
 
-                    <div class="input-area">
+                    <div class="input-area" id="commandInputArea" style="display: none;">
                         <div class="input-container">
                             <textarea placeholder="Enter message..." id="input-command" rows="1"></textarea>
                             <button id="sendCommand">SEND</button>
@@ -305,6 +331,50 @@
         </div>
     </div>
 
+    <!-- Sessions Panel -->
+    <div class="sessions-panel" id="sessionsPanel">
+        <div class="sessions-panel-header">
+            <h3>SESSIONS</h3>
+            <button class="sessions-panel-close" id="sessionsPanelClose">×</button>
+        </div>
+        <div class="sessions-panel-body">
+            <div class="sessions-current">
+                <label>Current session:</label>
+                <div class="sessions-current-name">
+                    <input type="text" id="currentSessionRename" placeholder="Session name" />
+                    <button id="renameSessionBtn" title="Rename">✓</button>
+                </div>
+            </div>
+
+            <div class="sessions-divider"></div>
+
+            <div class="sessions-new">
+                <label>New session:</label>
+                <div class="sessions-new-input">
+                    <div class="session-input-wrapper">
+                        <input type="text" id="panelNewSessionName" placeholder="Name..." />
+                        <button type="button" class="session-regenerate-btn" id="panelRegenerateNameBtn" title="Generate new name">↻</button>
+                    </div>
+                    <button id="panelCreateSessionBtn">CREATE</button>
+                </div>
+            </div>
+
+            <div class="sessions-divider"></div>
+
+            <div class="sessions-list-section">
+                <label>Switch to:</label>
+                <div class="sessions-list" id="sessionsList">
+                    <div class="sessions-loading">Loading...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Session Indicator (top left) -->
+    <div class="session-indicator" id="sessionIndicator" style="display: none;">
+        session: <a id="currentSessionName" onclick="openSessionsPanel()"></a>
+    </div>
+
     <!-- Provider Dialog -->
     <div class="settings-dialog-overlay" id="provider-dialog">
         <div class="settings-dialog">
@@ -356,6 +426,11 @@
                     <input type="text" id="model-model-id" class="settings-input" placeholder="e.g., gpt-4o, claude-3-5-sonnet-20241022">
                     <span class="dialog-hint">The exact model identifier used in API calls</span>
                 </div>
+                <div class="dialog-field">
+                    <label class="dialog-label">EXTRA PARAMETERS</label>
+                    <textarea id="model-extra-params" class="settings-textarea" placeholder='{"enable_thinking": false}' rows="3"></textarea>
+                    <span class="dialog-hint">Optional JSON object with extra parameters for API calls (e.g., enable_thinking, temperature)</span>
+                </div>
             </div>
             <div class="settings-dialog-actions">
                 <button class="settings-save-btn" onclick="saveModelFromDialog()">SAVE</button>
@@ -368,7 +443,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-python.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
-    <script src="research-ui.js?v=17"></script>
-    <script src="script.js?v=17"></script>
+    <script src="research-ui.js?v=23"></script>
+    <script src="script.js?v=32"></script>
 </body>
 </html>

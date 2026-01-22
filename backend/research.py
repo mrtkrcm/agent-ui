@@ -1,11 +1,19 @@
 """
-Research notebook backend - handles deep research with web search
+Research notebook backend using DR-TULU model - model-driven deep research
+
+DR-TULU drives the research loop - it decides when to search, what to search for,
+and when it has enough information to answer.
 """
 import json
+import logging
 import os
-from typing import List, Dict, Optional
+import re
+import uuid
+from typing import List, Dict, Optional, Tuple
 import requests
 import trafilatura
+
+logger = logging.getLogger(__name__)
 
 
 def search_web(query: str, api_key: str, num_results: int = 10) -> List[Dict[str, str]]:
@@ -33,7 +41,7 @@ def search_web(query: str, api_key: str, num_results: int = 10) -> List[Dict[str
             })
         return results
     except Exception as e:
-        print(f"Search error: {e}")
+        logger.error(f"Search error: {e}")
         return []
 
 
@@ -51,148 +59,167 @@ def extract_content(url: str) -> Optional[str]:
         )
         return text
     except Exception as e:
-        print(f"Content extraction error for {url}: {e}")
+        logger.error(f"Content extraction error for {url}: {e}")
         return None
 
 
-def generate_queries(client, model: str, user_question: str, existing_knowledge: str = "") -> List[str]:
-    """Generate search queries using LLM"""
-    prompt = f"""Given this research question: "{user_question}"
+def generate_snippet_id() -> str:
+    """Generate unique snippet ID"""
+    return f"S_{uuid.uuid4().hex[:8]}"
 
-{f"Current knowledge gathered: {existing_knowledge}" if existing_knowledge else ""}
 
-Generate 3-5 specific, targeted search queries that would help answer this question.
-Focus on aspects not yet covered or that need more depth.
+def generate_webpage_id() -> str:
+    """Generate unique webpage ID"""
+    return f"W_{uuid.uuid4().hex[:8]}"
 
-Return ONLY a JSON array of query strings, nothing else.
-Example: ["query 1", "query 2", "query 3"]"""
 
-    messages = [{"role": "user", "content": prompt}]
+def parse_tool_calls(text: str) -> List[Dict]:
+    """
+    Parse <call_tool name="...">query</call_tool> from model output.
+    Returns list of {"name": str, "query": str, "params": dict}
+    """
+    pattern = r'<call_tool\s+name="([^"]+)"([^>]*)>([^<]+)</call_tool>'
+    matches = re.findall(pattern, text)
 
-    try:
-        response = client.chat.completions.create(
-            model=model,
-            messages=messages,
-            max_tokens=500,
-            temperature=0.7,
+    tool_calls = []
+    for name, params_str, query in matches:
+        # Parse optional params like limit="8" year="2021-2025"
+        params = {}
+        param_pattern = r'(\w+)="([^"]+)"'
+        for param_name, param_value in re.findall(param_pattern, params_str):
+            params[param_name] = param_value
+
+        tool_calls.append({
+            "name": name.strip(),
+            "query": query.strip(),
+            "params": params
+        })
+
+    return tool_calls
+
+
+def parse_think_blocks(text: str) -> List[str]:
+    """Extract <think>...</think> content"""
+    pattern = r'<think>(.*?)</think>'
+    return re.findall(pattern, text, re.DOTALL)
+
+
+def parse_answer(text: str) -> Optional[str]:
+    """Extract <answer>...</answer> content"""
+    pattern = r'<answer>(.*?)</answer>'
+    match = re.search(pattern, text, re.DOTALL)
+    return match.group(1).strip() if match else None
+
+
+def format_search_results(results: List[Dict], query: str) -> str:
+    """
+    Format search results as DR-TULU tool output.
+    """
+    if not results:
+        return "<tool_output>No results found.</tool_output>"
+
+    snippets = []
+    for r in results:
+        snippet_id = generate_snippet_id()
+        # Escape XML special chars in content
+        title = r.get("title", "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        snippet_text = r.get("snippet", "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        url = r.get("url", "")
+
+        snippets.append(
+            f'<snippet id="{snippet_id}" url="{url}" title="{title}">\n'
+            f'{snippet_text}\n'
+            f'</snippet>'
         )
 
-        content = response.choices[0].message.content
-
-        # Extract JSON array
-        start = content.find('[')
-        end = content.rfind(']') + 1
-        if start != -1 and end > start:
-            json_str = content[start:end]
-            queries = json.loads(json_str)
-            return queries[:5]
-    except Exception as e:
-        print(f"Query generation error: {e}")
-
-    return [user_question]
+    return f"<tool_output>\n" + "\n".join(snippets) + "\n</tool_output>"
 
 
-def analyze_content(client, model: str, user_question: str, content: str, source_url: str) -> str:
-    """Analyze content for relevance to research question"""
-    prompt = f"""Research Question: "{user_question}"
+def format_webpage_content(url: str, title: str, content: str) -> str:
+    """
+    Format extracted webpage as DR-TULU tool output.
+    """
+    if not content:
+        return f"<tool_output>Could not extract content from {url}</tool_output>"
 
-Source: {source_url}
+    webpage_id = generate_webpage_id()
+    # Truncate very long content
+    if len(content) > 8000:
+        content = content[:8000] + "\n[Content truncated...]"
 
-Content:
-{content[:4000]}
+    # Escape XML special chars
+    content = content.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    title = title.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
-Extract ONLY the information relevant to answering the research question.
-Be concise and factual. Include specific claims, data, or insights.
-If nothing is relevant, return "No relevant information found."
-
-Your analysis:"""
-
-    messages = [{"role": "user", "content": prompt}]
-
-    try:
-        response = client.chat.completions.create(
-            model=model,
-            messages=messages,
-            max_tokens=800,
-            temperature=0.5,
-        )
-        return response.choices[0].message.content
-    except Exception as e:
-        print(f"Analysis error: {e}")
-        return "Error analyzing content"
+    return (
+        f"<tool_output>\n"
+        f'<webpage id="{webpage_id}" url="{url}" title="{title}">\n'
+        f'{content}\n'
+        f'</webpage>\n'
+        f"</tool_output>"
+    )
 
 
-def assess_completeness(client, model: str, user_question: str, findings: List[Dict]) -> Dict:
-    """Assess if we have enough information"""
-    findings_text = "\n\n".join([f"Source: {f['source']}\n{f['analysis']}" for f in findings])
+def execute_tool(
+    tool_name: str,
+    query: str,
+    params: dict,
+    serper_key: str
+) -> Tuple[str, List[Dict]]:
+    """
+    Execute a tool and return (formatted_output, raw_results).
+    """
+    if tool_name == "google_search":
+        num_results = int(params.get("limit", 10))
+        results = search_web(query, serper_key, num_results=num_results)
+        formatted = format_search_results(results, query)
+        return formatted, results
 
-    prompt = f"""Research Question: "{user_question}"
+    elif tool_name == "browse_webpage":
+        # query is the URL for browse_webpage
+        url = query
+        content = extract_content(url)
+        title = url  # Could extract from content if needed
+        formatted = format_webpage_content(url, title, content or "")
+        return formatted, [{"url": url, "content": content, "title": title}]
 
-Information gathered so far:
-{findings_text}
-
-Evaluate:
-1. Do we have sufficient information to answer the question? (yes/no)
-2. What key aspects are still missing or need more depth?
-3. Provide a brief reasoning (1-2 sentences) about whether to continue or finish.
-
-Return ONLY a JSON object with this structure:
-{{"sufficient": true/false, "missing_aspects": ["aspect 1", "aspect 2"], "reasoning": "brief explanation"}}"""
-
-    messages = [{"role": "user", "content": prompt}]
-
-    try:
-        response = client.chat.completions.create(
-            model=model,
-            messages=messages,
-            max_tokens=500,
-            temperature=0.3,
-        )
-
-        content = response.choices[0].message.content
-
-        # Extract JSON
-        start = content.find('{')
-        end = content.rfind('}') + 1
-        if start != -1 and end > start:
-            json_str = content[start:end]
-            return json.loads(json_str)
-    except Exception as e:
-        print(f"Assessment error: {e}")
-
-    return {"sufficient": len(findings) >= 5, "missing_aspects": [], "reasoning": "Default assessment based on findings count."}
+    else:
+        return f"<tool_output>Unknown tool: {tool_name}</tool_output>", []
 
 
-def generate_final_report(client, model: str, user_question: str, findings: List[Dict], system_prompt: str = "") -> str:
-    """Generate final research report"""
-    findings_text = "\n\n".join([
-        f"Source {i+1}: {f['source']}\n{f['analysis']}"
-        for i, f in enumerate(findings)
-    ])
+def get_dr_tulu_system_prompt() -> str:
+    """Return the DR-TULU system prompt"""
+    return '''You are a research assistant who answers questions through iterative reasoning and research.
 
-    prompt = f"""Research Question: "{user_question}"
+## Process
+- Use <think></think> tags to show your reasoning at any point.
+- Use <call_tool name="...">query</call_tool> when you need information (see tools below).
+- You can alternate between thinking and searching multiple times.
+- Only provide <answer></answer> tags when you have enough information for a complete response.
+- Support every non-trivial claim with retrieved evidence. Wrap the exact claim span in <cite id="ID1,ID2">...</cite>, where id are snippet IDs from searched results.
 
-All information gathered from {len(findings)} sources:
+## Calling Tools (<call_tool name="...">query</call_tool>)
 
-{findings_text}
+1. google_search
+- Purpose: general web search.
+- Input via: <call_tool name="google_search">your query</call_tool>
+- Output: web search snippets.
 
-Write a concise, well-structured report following the guidelines in your system instructions. Remember to use tables where appropriate and wrap your final report in <result> tags."""
+2. browse_webpage
+- Purpose: open a specific URL and extract readable page text.
+- Input via: <call_tool name="browse_webpage">https://example.com/article</call_tool>
+- Output: webpage content.
 
-    messages = [{"role": "user", "content": prompt}]
-    if system_prompt:
-        messages.insert(0, {"role": "system", "content": system_prompt})
+## Tool Output
+- After you issue a tool call, we will execute it and return results wrapped in <tool_output> tags.
+- For web search: <tool_output><snippet id=UNIQUE_ID url="..." title="...">content</snippet>...</tool_output>
+- For web browsing: <tool_output><webpage id=UNIQUE_ID url="..." title="...">content</webpage></tool_output>
 
-    try:
-        response = client.chat.completions.create(
-            model=model,
-            messages=messages,
-            max_tokens=3000,
-            temperature=0.7,
-        )
-        return response.choices[0].message.content
-    except Exception as e:
-        print(f"Report generation error: {e}")
-        return "Error generating report"
+## Answer and Citation Format
+- Once you collect all necessary information, generate the final answer with <answer></answer> tags.
+- In your answer, wrap supported text in <cite id="SNIPPET_ID">...</cite> using exact IDs from returned snippets.
+- Write comprehensive, well-structured answers with clear sections when appropriate.
+'''
 
 
 def stream_research(
@@ -205,260 +232,245 @@ def stream_research(
     system_prompt: str = "",
     sub_agent_model: Optional[str] = None,
     parallel_workers: int = 8,
-    sub_agent_client=None  # Optional separate client for sub-agent
+    max_tool_calls: int = 20,
+    **kwargs
 ):
     """
-    Stream deep research results with progress updates
+    Stream deep research results using DR-TULU.
 
-    Args:
-        sub_agent_model: Smaller/faster model for analyzing individual web pages. If None, uses main model.
-        parallel_workers: Number of parallel workers for extract+analyze operations
-        sub_agent_client: Optional separate OpenAI client for sub-agent (if using different endpoint)
+    The model drives the research loop - it decides when to search,
+    what to search for, and when it has enough information to answer.
 
-    Yields:
-        dict: Updates with type 'progress', 'source', 'query_stats', 'report', 'result', 'result_preview', 'done', or 'error'
+    Yields same event types as the original research.py for API compatibility.
     """
-    import concurrent.futures
-    import re
-    from collections import defaultdict
 
-    findings = []
-    websites_visited = 0
+    # Build system prompt
+    dr_tulu_system = get_dr_tulu_system_prompt()
+    if system_prompt:
+        dr_tulu_system += f"\n\n{system_prompt}"
+
+    messages = [
+        {"role": "system", "content": dr_tulu_system},
+        {"role": "user", "content": question}
+    ]
+
+    yield {"type": "status", "message": f"Starting DR-TULU research: {question}"}
+
+    tool_call_count = 0
+    findings = []  # Track sources for compatibility
+    all_queries = []  # Track queries for compatibility
     iteration = 0
+    max_iterations_without_progress = 3
+    iterations_without_tool_calls = 0
 
-    # Use sub-agent model/client for analysis if provided, otherwise use main
-    analysis_model = sub_agent_model if sub_agent_model else model
-    analysis_client = sub_agent_client if sub_agent_client else client
-
-    yield {
-        "type": "status",
-        "message": f"Starting research: {question}"
-    }
-
-    while iteration < max_iterations and websites_visited < max_websites:
+    while tool_call_count < max_tool_calls:
         iteration += 1
 
-        # Generate queries
-        yield {
-            "type": "status",
-            "message": "Generating search queries..."
-        }
+        # Call DR-TULU
+        yield {"type": "status", "message": "Thinking..."}
 
-        existing_knowledge = "\n".join([f['analysis'] for f in findings[-3:]])
-        queries = generate_queries(client, model, question, existing_knowledge)
+        try:
+            response = client.chat.completions.create(
+                model=model,
+                messages=messages,
+                max_tokens=4096,
+                temperature=0.7,
+            )
+            assistant_message = response.choices[0].message.content
+        except Exception as e:
+            yield {"type": "error", "content": f"Model error: {str(e)}"}
+            yield {"type": "done"}
+            return
 
-        yield {
-            "type": "queries",
-            "queries": queries,
-            "iteration": iteration
-        }
+        # Parse thinking blocks and yield as status
+        think_blocks = parse_think_blocks(assistant_message)
+        for thought in think_blocks:
+            # Truncate long thoughts for status display
+            thought_preview = thought[:300].strip()
+            if len(thought) > 300:
+                thought_preview += "..."
+            yield {"type": "status", "message": f"Reasoning: {thought_preview}"}
 
-        # Collect all search results for all queries in parallel
-        query_results = {}  # query_index -> list of results
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
-            future_to_query_idx = {
-                executor.submit(search_web, query, serper_key, num_results=5): idx
-                for idx, query in enumerate(queries)
-            }
+        # Check for final answer
+        answer = parse_answer(assistant_message)
+        if answer:
+            yield {"type": "status", "message": "Research complete! Generating report..."}
 
-            for future in concurrent.futures.as_completed(future_to_query_idx):
-                query_idx = future_to_query_idx[future]
-                try:
-                    results = future.result()
-                    query_results[query_idx] = results
-                except Exception as e:
-                    print(f"Search failed for query {query_idx}: {e}")
-                    query_results[query_idx] = []
+            # Wrap in <result> tags for compatibility with command center
+            result_content = answer
+            if "<result>" not in answer:
+                result_content = f"<result>\n{answer}\n</result>"
 
-        # Interleave results from all queries
-        interleaved_urls = []
-        max_results = max((len(results) for results in query_results.values()), default=0)
+            yield {"type": "result_preview", "content": answer, "figures": {}}
+            yield {"type": "result", "content": answer, "figures": {}}
+            yield {"type": "done"}
+            return
 
-        for result_idx in range(max_results):
-            for query_idx in range(len(queries)):
-                if query_idx in query_results and result_idx < len(query_results[query_idx]):
-                    result = query_results[query_idx][result_idx]
-                    interleaved_urls.append({
-                        'query_index': query_idx,
-                        'query_text': queries[query_idx],
-                        'url': result['url'],
-                        'title': result['title']
-                    })
+        # Parse and execute tool calls
+        tool_calls = parse_tool_calls(assistant_message)
 
-        # Track stats per query
-        query_stats = defaultdict(lambda: {'relevant': 0, 'irrelevant': 0, 'error': 0})
+        if not tool_calls:
+            # No tool calls and no answer - model might be stuck
+            iterations_without_tool_calls += 1
 
-        # Process URLs in parallel with interleaved order
-        def process_url(url_data):
-            """Extract content and analyze for a single URL"""
-            query_idx = url_data['query_index']
-            query_text = url_data['query_text']
-            url = url_data['url']
-            title = url_data['title']
+            if iterations_without_tool_calls >= max_iterations_without_progress:
+                # Force final answer
+                yield {"type": "status", "message": "No more searches needed, generating final answer..."}
+                messages.append({"role": "assistant", "content": assistant_message})
+                messages.append({"role": "user", "content": "Please provide your final answer now using <answer></answer> tags."})
+                continue
 
-            try:
-                # Extract content
-                content = extract_content(url)
+            # Append message and continue to prompt for more
+            messages.append({"role": "assistant", "content": assistant_message})
+            messages.append({"role": "user", "content": "Please continue your research or provide your answer using <answer></answer> tags."})
+            continue
 
-                if not content or len(content) < 100:
-                    return {
-                        'query_index': query_idx,
-                        'query_text': query_text,
-                        'title': title,
-                        'url': url,
-                        'analysis': "Could not extract content from this page.",
-                        'is_relevant': False,
-                        'is_error': True,
-                        'error_message': "Content extraction failed"
-                    }
+        # Reset counter since we have tool calls
+        iterations_without_tool_calls = 0
 
-                # Analyze content using sub-agent client if available
-                analysis = analyze_content(analysis_client, analysis_model, question, content, url)
+        # Track queries for compatibility - build map of query -> global index
+        new_queries = [tc["query"] for tc in tool_calls if tc["name"] == "google_search"]
+        query_start_idx = len(all_queries)  # Starting global index for this batch
 
-                is_relevant = "no relevant information" not in analysis.lower()
-
-                return {
-                    'query_index': query_idx,
-                    'query_text': query_text,
-                    'title': title,
-                    'url': url,
-                    'analysis': analysis,
-                    'is_relevant': is_relevant,
-                    'is_error': False,
-                    'error_message': ""
-                }
-            except Exception as e:
-                return {
-                    'query_index': query_idx,
-                    'query_text': query_text,
-                    'title': title,
-                    'url': url,
-                    'analysis': f"Error: {str(e)}",
-                    'is_relevant': False,
-                    'is_error': True,
-                    'error_message': str(e)
-                }
-
-        # Process all URLs in parallel with progress updates
-        with concurrent.futures.ThreadPoolExecutor(max_workers=parallel_workers) as executor:
-            futures = {executor.submit(process_url, url_data): url_data for url_data in interleaved_urls[:max_websites - websites_visited]}
-
-            for future in concurrent.futures.as_completed(futures):
-                if websites_visited >= max_websites:
-                    break
-
-                try:
-                    result = future.result()
-                    websites_visited += 1
-
-                    # Update stats
-                    if result['is_error']:
-                        query_stats[result['query_index']]['error'] += 1
-                    elif result['is_relevant']:
-                        query_stats[result['query_index']]['relevant'] += 1
-                        # Add to findings
-                        findings.append({
-                            'source': result['url'],
-                            'title': result['title'],
-                            'analysis': result['analysis']
-                        })
-                    else:
-                        query_stats[result['query_index']]['irrelevant'] += 1
-
-                    # Send source event
-                    yield {
-                        "type": "source",
-                        "query_index": result['query_index'],
-                        "query_text": result['query_text'],
-                        "title": result['title'],
-                        "url": result['url'],
-                        "analysis": result['analysis'],
-                        "finding_count": len(findings),
-                        "is_relevant": result['is_relevant'],
-                        "is_error": result['is_error'],
-                        "error_message": result['error_message']
-                    }
-
-                    # Send updated stats for this query
-                    stats = query_stats[result['query_index']]
-                    yield {
-                        "type": "query_stats",
-                        "query_index": result['query_index'],
-                        "relevant_count": stats['relevant'],
-                        "irrelevant_count": stats['irrelevant'],
-                        "error_count": stats['error']
-                    }
-
-                except Exception as e:
-                    print(f"Error processing URL: {e}")
-
-        # Assess completeness
-        if len(findings) >= 3:  # Only assess if we have some findings
+        if new_queries:
+            all_queries.extend(new_queries)
             yield {
-                "type": "status",
-                "message": "Evaluating information gathered..."
+                "type": "queries",
+                "queries": new_queries,
+                "iteration": iteration
             }
 
-            assessment = assess_completeness(client, model, question, findings)
+        # Track stats per query for this batch
+        query_stats = {}  # local index -> {relevant, irrelevant, error}
 
-            yield {
-                "type": "assessment",
-                "sufficient": assessment.get('sufficient', False),
-                "missing_aspects": assessment.get('missing_aspects', []),
-                "findings_count": len(findings),
-                "reasoning": assessment.get('reasoning', '')
-            }
+        # Execute tools and collect results
+        tool_outputs = []
+        search_idx = 0  # Track which search query we're on within this batch
 
-            if assessment.get('sufficient', False):
+        for i, tc in enumerate(tool_calls):
+            tool_call_count += 1
+
+            if tc["name"] == "google_search":
+                # Calculate global query index
+                global_query_idx = query_start_idx + search_idx
+
                 yield {
                     "type": "status",
-                    "message": "Research complete! Generating final report..."
+                    "message": f"Searching: {tc['query'][:50]}..."
                 }
+
+                # Initialize stats for this query
+                if global_query_idx not in query_stats:
+                    query_stats[global_query_idx] = {"relevant": 0, "irrelevant": 0, "error": 0}
+            else:
+                global_query_idx = None  # browse_webpage doesn't have a query index
+                yield {
+                    "type": "status",
+                    "message": f"Browsing: {tc['query'][:50]}..."
+                }
+
+            formatted_output, raw_results = execute_tool(
+                tc["name"],
+                tc["query"],
+                tc["params"],
+                serper_key
+            )
+            tool_outputs.append(formatted_output)
+
+            # Yield source events for compatibility
+            if tc["name"] == "google_search":
+                for j, result in enumerate(raw_results):
+                    findings.append({
+                        "source": result.get("url", ""),
+                        "title": result.get("title", ""),
+                        "analysis": result.get("snippet", "")
+                    })
+
+                    # All search results are considered relevant (DR-TULU decides what to use)
+                    query_stats[global_query_idx]["relevant"] += 1
+
+                    yield {
+                        "type": "source",
+                        "query_index": global_query_idx,
+                        "query_text": tc["query"],
+                        "title": result.get("title", ""),
+                        "url": result.get("url", ""),
+                        "analysis": result.get("snippet", ""),
+                        "finding_count": len(findings),
+                        "is_relevant": True,  # DR-TULU decides relevance
+                        "is_error": False,
+                        "error_message": ""
+                    }
+
+                # Emit query_stats after processing all results for this query
+                yield {
+                    "type": "query_stats",
+                    "query_index": global_query_idx,
+                    "relevant_count": query_stats[global_query_idx]["relevant"],
+                    "irrelevant_count": query_stats[global_query_idx]["irrelevant"],
+                    "error_count": query_stats[global_query_idx]["error"]
+                }
+
+                search_idx += 1  # Move to next search query
+
+            elif tc["name"] == "browse_webpage":
+                # browse_webpage results don't belong to a search query
+                # We can associate them with the last search query or skip
+                for result in raw_results:
+                    content = result.get("content", "")
+                    is_error = not content
+                    findings.append({
+                        "source": tc["query"],
+                        "title": result.get("title", tc["query"]),
+                        "analysis": content[:500] if content else "Failed to extract"
+                    })
+
+                    # For browse_webpage, use a pseudo-index or skip query association
+                    # Since it's browsing a specific URL, we'll emit it without query grouping
+                    yield {
+                        "type": "source",
+                        "query_index": -1,  # Special index for browse results
+                        "query_text": f"Browse: {tc['query'][:50]}",
+                        "title": result.get("title", tc["query"]),
+                        "url": tc["query"],
+                        "analysis": content[:500] if content else "Failed to extract content",
+                        "finding_count": len(findings),
+                        "is_relevant": not is_error,
+                        "is_error": is_error,
+                        "error_message": "Content extraction failed" if is_error else ""
+                    }
+
+            if tool_call_count >= max_tool_calls:
                 break
 
-    # Generate final report
-    if findings:
-        report = generate_final_report(client, model, question, findings, system_prompt)
+        # Append assistant message and tool results to conversation
+        messages.append({"role": "assistant", "content": assistant_message})
 
-        print("\n" + "="*80)
-        print("RAW REPORT TEXT:")
-        print("="*80)
-        print(report)
-        print("="*80 + "\n")
+        # Combine all tool outputs into one user message
+        combined_output = "\n\n".join(tool_outputs)
+        messages.append({"role": "user", "content": combined_output})
 
-        # Parse result tags from report
-        result_match = re.search(r'<result>(.*?)</result>', report, re.DOTALL)
+    # Max tool calls reached - ask for final answer
+    yield {"type": "status", "message": "Maximum searches reached, generating final answer..."}
 
-        result_content = None
-        if result_match:
-            result_content = result_match.group(1).strip()
-            print("\n" + "="*80)
-            print("EXTRACTED RESULT CONTENT:")
-            print("="*80)
-            print(result_content)
-            print("="*80 + "\n")
-        else:
-            # If no result tags, use the full report
-            result_content = report
-            print(f"Warning: No <result> tags found in report, using full content")
+    messages.append({
+        "role": "user",
+        "content": "You have reached the maximum number of tool calls. Please provide your final answer now using <answer></answer> tags based on the information gathered."
+    })
 
-        # Send result preview to research notebook
-        yield {
-            "type": "result_preview",
-            "content": result_content,
-            "figures": {}  # Research doesn't generate figures
-        }
+    try:
+        response = client.chat.completions.create(
+            model=model,
+            messages=messages,
+            max_tokens=4096,
+            temperature=0.7,
+        )
+        final_message = response.choices[0].message.content
+        answer = parse_answer(final_message) or final_message
 
-        # Send result to command center
-        yield {
-            "type": "result",
-            "content": result_content,
-            "figures": {}
-        }
-    else:
-        yield {
-            "type": "error",
-            "content": "No relevant information found. Please try a different question."
-        }
+        yield {"type": "result_preview", "content": answer, "figures": {}}
+        yield {"type": "result", "content": answer, "figures": {}}
+    except Exception as e:
+        yield {"type": "error", "content": f"Failed to generate final answer: {str(e)}"}
 
     yield {"type": "done"}

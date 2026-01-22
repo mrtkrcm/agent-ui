@@ -2,9 +2,12 @@
 Command center backend - handles tool-based notebook launching
 """
 import json
+import logging
 import os
 import re
 from typing import List, Dict
+
+logger = logging.getLogger(__name__)
 
 # Tool definitions for launching notebooks
 TOOLS = [
@@ -101,7 +104,8 @@ RETRY_DELAYS = [2, 5, 10]  # Delay in seconds for each retry attempt
 
 # Set FORCE_RETRY=1 to test retry logic with any error
 FORCE_RETRY_FOR_TESTING = os.environ.get("FORCE_RETRY", "0") == "1"
-print(f"[command.py] FORCE_RETRY_FOR_TESTING = {FORCE_RETRY_FOR_TESTING}")
+if FORCE_RETRY_FOR_TESTING:
+    logger.debug("FORCE_RETRY_FOR_TESTING enabled")
 
 
 def parse_llm_error(error: Exception) -> dict:
@@ -135,7 +139,7 @@ def parse_llm_error(error: Exception) -> dict:
     }
 
 
-def stream_command_center(client, model: str, messages: List[Dict]):
+def stream_command_center(client, model: str, messages: List[Dict], extra_params: dict = None):
     """
     Stream command center responses with notebook launching capabilities
 
@@ -159,12 +163,15 @@ def stream_command_center(client, model: str, messages: List[Dict]):
                     raise Exception("Error code: 429 - {'message': \"We're experiencing high traffic right now! Please try again soon.\", 'type': 'too_many_requests_error', 'param': 'queue', 'code': 'queue_exceeded'}")
 
                 # Call LLM with tools
-                response = client.chat.completions.create(
-                    messages=messages,
-                    model=model,
-                    tools=TOOLS,
-                    tool_choice="auto",
-                )
+                call_params = {
+                    "messages": messages,
+                    "model": model,
+                    "tools": TOOLS,
+                    "tool_choice": "auto",
+                }
+                if extra_params:
+                    call_params["extra_body"] = extra_params
+                response = client.chat.completions.create(**call_params)
                 break  # Success, exit retry loop
             except Exception as e:
                 last_error = e

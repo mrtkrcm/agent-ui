@@ -2,10 +2,13 @@
 Code notebook backend - handles code execution with E2B
 """
 import json
+import logging
 import os
 import re
 from typing import List, Dict, Optional
 from e2b_code_interpreter import Sandbox
+
+logger = logging.getLogger(__name__)
 
 
 TOOLS = [
@@ -268,7 +271,7 @@ def download_files_from_sandbox(sbx: Sandbox, files: List[Dict], files_root: str
     return "\n".join(results)
 
 
-def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox, files_root: str = None):
+def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox, files_root: str = None, extra_params: Optional[Dict] = None):
     """
     Stream code execution results
 
@@ -281,6 +284,7 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
         messages: Conversation messages
         sbx: E2B sandbox instance
         files_root: Root directory for file uploads (optional)
+        extra_params: Extra parameters for API calls (optional)
     """
     turns = 0
     done = False
@@ -297,12 +301,16 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
         for attempt in range(MAX_RETRIES):
             try:
                 # Call LLM with tools
-                response = client.chat.completions.create(
-                    messages=messages,
-                    model=model,
-                    tools=TOOLS,
-                    tool_choice="auto",
-                )
+                call_params = {
+                    "messages": messages,
+                    "model": model,
+                    "tools": TOOLS,
+                    "tool_choice": "auto",
+                }
+                # Apply any extra params via extra_body (for OpenAI SDK compatibility)
+                if extra_params:
+                    call_params["extra_body"] = extra_params
+                response = client.chat.completions.create(**call_params)
                 break  # Success, exit retry loop
             except Exception as e:
                 last_error = e
@@ -340,7 +348,7 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
         thinking_content = content
 
         if result_match:
-            print("RESULT:", content)
+            logger.debug(f"Result found: {content[:200]}...")
             result_content = result_match.group(1).strip()
             # Remove result tags from thinking display
             thinking_content = re.sub(r'<result>.*?</result>', '', content, flags=re.DOTALL | re.IGNORECASE).strip()
@@ -363,7 +371,7 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
                         code = args["code"]
                     except json.JSONDecodeError as e:
                         error_msg = f"JSON parse error: {e}. Raw arguments: {tool_call.function.arguments[:500]}"
-                        print(f"[code.py] {error_msg}")
+                        logger.error(error_msg)
                         # Treat as tool error so LLM can recover
                         output = f"Error parsing code arguments: {e}"
                         messages.append({
@@ -387,7 +395,7 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
                         continue
                     except KeyError as e:
                         error_msg = f"Missing required key {e} in arguments: {tool_call.function.arguments[:500]}"
-                        print(f"[code.py] {error_msg}")
+                        logger.error(error_msg)
                         output = f"Error: Missing required 'code' parameter"
                         messages.append({
                             "role": "assistant",
@@ -417,16 +425,6 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
                         execution = sbx.run_code(code)
                         output = parse_execution_result(execution)
                         has_error = execution.error is not None
-
-                        # Debug logging for E2B execution results
-                        print(f"[E2B DEBUG] Number of results: {len(execution.results)}")
-                        for i, result in enumerate(execution.results):
-                            print(f"[E2B DEBUG] Result {i}:")
-                            print(f"  - text: {result.text[:100] if result.text else None}...")
-                            print(f"  - png: {len(result.png) if result.png else None} bytes")
-                            print(f"  - jpeg: {len(result.jpeg) if result.jpeg else None} bytes")
-                            print(f"  - svg: {len(result.svg) if result.svg else None} bytes")
-                            print(f"  - all attrs: {[a for a in dir(result) if not a.startswith('_')]}")
 
                         # Extract images and assign figure names
                         images = []
@@ -494,7 +492,7 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
                         paths = args["paths"]
                     except (json.JSONDecodeError, KeyError) as e:
                         error_msg = f"Failed to parse upload_files arguments: {e}. Raw: {tool_call.function.arguments[:500]}"
-                        print(f"[code.py] {error_msg}")
+                        logger.error(error_msg)
                         output = f"Error parsing upload_files arguments: {e}"
                         messages.append({
                             "role": "assistant",
@@ -553,7 +551,7 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
                         files = args["files"]
                     except (json.JSONDecodeError, KeyError) as e:
                         error_msg = f"Failed to parse download_files arguments: {e}. Raw: {tool_call.function.arguments[:500]}"
-                        print(f"[code.py] {error_msg}")
+                        logger.error(error_msg)
                         output = f"Error parsing download_files arguments: {e}"
                         messages.append({
                             "role": "assistant",
