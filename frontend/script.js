@@ -942,7 +942,7 @@ function getConversationHistory(chatContainer) {
                     role: 'assistant',
                     content: '',
                     tool_calls: [{
-                        id: 'tool_' + Date.now(),
+                        id: toolCall.tool_call_id || 'tool_' + Date.now(),
                         type: 'function',
                         function: {
                             name: `launch_${toolCall.notebook_type}_notebook`,
@@ -957,6 +957,17 @@ function getConversationHistory(chatContainer) {
             } else if (content && !content.includes('msg-') && !content.includes('→ Launched')) {
                 // Regular assistant message (exclude launch notifications)
                 messages.push({ role: 'assistant', content: content });
+            }
+        } else if (msg.classList.contains('tool')) {
+            // Tool response message
+            const toolResponseData = msg.getAttribute('data-tool-response');
+            if (toolResponseData) {
+                const toolResponse = JSON.parse(toolResponseData);
+                messages.push({
+                    role: 'tool',
+                    tool_call_id: toolResponse.tool_call_id,
+                    content: toolResponse.content
+                });
             }
         }
     });
@@ -1196,7 +1207,29 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         const taskId = data.task_id;
                         const toolCallId = data.tool_call_id;
 
-                        // The action widget will show the launch, no need for a visible assistant message
+                        // Create hidden messages to store the tool call and response for history reconstruction
+                        // This allows getConversationHistory to find and include tool calls
+                        const toolCallMsg = document.createElement('div');
+                        toolCallMsg.className = 'message assistant';
+                        toolCallMsg.style.display = 'none';  // Hidden - action widget shows the visual
+                        toolCallMsg.setAttribute('data-tool-call', JSON.stringify({
+                            notebook_type: notebookType,
+                            message: initialMessage,
+                            tool_call_id: toolCallId
+                        }));
+                        chatContainer.appendChild(toolCallMsg);
+
+                        // Add tool response so LLM knows the tool was executed
+                        const toolResponseMsg = document.createElement('div');
+                        toolResponseMsg.className = 'message tool';
+                        toolResponseMsg.style.display = 'none';
+                        toolResponseMsg.setAttribute('data-tool-response', JSON.stringify({
+                            tool_call_id: toolCallId,
+                            content: `Launched ${notebookType} notebook with task: ${initialMessage}`
+                        }));
+                        chatContainer.appendChild(toolResponseMsg);
+
+                        // The action widget will show the launch visually
                         handleActionToken(notebookType, initialMessage, (targetTabId) => {
                             showActionWidget(chatContainer, notebookType, initialMessage, targetTabId, taskId);
                             // Store tool call ID for this notebook tab so we can send result back
