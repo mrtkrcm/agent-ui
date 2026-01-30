@@ -74,16 +74,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     initializeEventListeners();
     initializeSessionListeners();
 
-    // Check if we have a session selected
+    // Always show session selector on load (don't auto-resume last session)
     const sessionsData = await fetchSessions();
-    if (sessionsData.current) {
-        // Session already selected (from backend state)
-        currentSession = sessionsData.current;
-        await onSessionSelected(currentSession);
-    } else {
-        // Show session selector
-        showSessionSelector(sessionsData.sessions);
-    }
+    showSessionSelector(sessionsData.sessions);
 });
 
 function initializeEventListeners() {
