@@ -483,34 +483,16 @@ async def stream_command_center_notebook(
             yield chunk
         return
 
-    global CONVERSATION_HISTORY
-
     try:
         # Create OpenAI client
         client = OpenAI(base_url=endpoint, api_key=token)
 
-        # Get or initialize conversation history for this tab
-        if tab_id not in CONVERSATION_HISTORY:
-            CONVERSATION_HISTORY[tab_id] = []
-
         # Add system prompt for command center (with file tree)
+        # Frontend sends full conversation history, so just prepend system prompt
         system_prompt = get_system_prompt("command")
+        full_messages = [{"role": "system", "content": system_prompt}] + messages
 
-        # Build full messages: system + stored history + new messages
-        logger.debug(f"tab_id={tab_id}, incoming messages={messages}")
-        logger.debug(f"stored history length={len(CONVERSATION_HISTORY[tab_id])}")
-
-        # On first call, history is empty, so just use incoming messages
-        # On subsequent calls, append only new messages
-        if not CONVERSATION_HISTORY[tab_id]:
-            # First message - use all incoming messages
-            full_messages = [{"role": "system", "content": system_prompt}] + messages
-            logger.debug(f"First call, full_messages length={len(full_messages)}")
-        else:
-            # Subsequent messages - use stored history + incoming messages
-            # The incoming messages should only be the new user message
-            full_messages = [{"role": "system", "content": system_prompt}] + CONVERSATION_HISTORY[tab_id] + messages
-            logger.debug(f"Subsequent call, full_messages length={len(full_messages)}")
+        logger.debug(f"tab_id={tab_id}, messages={len(messages)}, full_messages={len(full_messages)}")
 
         # Store for debugging
         record_api_call(tab_id, full_messages)
@@ -519,14 +501,6 @@ async def stream_command_center_notebook(
         for update in stream_command_center(client, model, full_messages, extra_params=extra_params):
             # Forward updates to frontend
             yield f"data: {json.dumps(update)}\n\n"
-
-        # After streaming completes, update persistent conversation history
-        # Remove system prompt and filter out empty assistant messages
-        conversation_without_system = [
-            msg for msg in full_messages
-            if msg.get("role") != "system" and not (msg.get("role") == "assistant" and not msg.get("content") and not msg.get("tool_calls"))
-        ]
-        CONVERSATION_HISTORY[tab_id] = conversation_without_system
 
     except Exception as e:
         import traceback

@@ -848,16 +848,8 @@ async function sendMessage(tabId) {
     // Determine notebook type from chat container ID
     const notebookType = getNotebookTypeFromContainer(chatContainer);
 
-    // For command center, only send the new user message (backend maintains history)
-    // For other notebooks, send full conversation history
-    let messages;
-    if (notebookType === 'command') {
-        // Only send the last user message
-        messages = [{ role: 'user', content: message }];
-    } else {
-        // Get full conversation history for other notebooks
-        messages = getConversationHistory(chatContainer);
-    }
+    // Send full conversation history for all notebook types (stateless backend)
+    const messages = getConversationHistory(chatContainer);
 
     // Stream response from backend
     await streamChatResponse(messages, chatContainer, notebookType, tabId);
