@@ -937,10 +937,11 @@ function getConversationHistory(chatContainer) {
             const toolCallData = msg.getAttribute('data-tool-call');
             if (toolCallData) {
                 // This is a tool call message - add it in the proper format
+                // Include content if the message also has thinking text
                 const toolCall = JSON.parse(toolCallData);
                 messages.push({
                     role: 'assistant',
-                    content: '',
+                    content: content || '',  // Preserve thinking content if present
                     tool_calls: [{
                         id: toolCall.tool_call_id || 'tool_' + Date.now(),
                         type: 'function',
@@ -1207,17 +1208,20 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         const taskId = data.task_id;
                         const toolCallId = data.tool_call_id;
 
-                        // Create hidden messages to store the tool call and response for history reconstruction
-                        // This allows getConversationHistory to find and include tool calls
-                        const toolCallMsg = document.createElement('div');
-                        toolCallMsg.className = 'message assistant';
-                        toolCallMsg.style.display = 'none';  // Hidden - action widget shows the visual
+                        // Add tool call data to existing message (from thinking) or create new one
+                        // This keeps content + tool_calls together for proper history reconstruction
+                        let toolCallMsg = currentMessageEl;
+                        if (!toolCallMsg) {
+                            toolCallMsg = document.createElement('div');
+                            toolCallMsg.className = 'message assistant';
+                            toolCallMsg.innerHTML = '<div class="message-content"></div>';
+                            chatContainer.appendChild(toolCallMsg);
+                        }
                         toolCallMsg.setAttribute('data-tool-call', JSON.stringify({
                             notebook_type: notebookType,
                             message: initialMessage,
                             tool_call_id: toolCallId
                         }));
-                        chatContainer.appendChild(toolCallMsg);
 
                         // Add tool response so LLM knows the tool was executed
                         const toolResponseMsg = document.createElement('div');
