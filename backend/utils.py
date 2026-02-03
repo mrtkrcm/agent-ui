@@ -8,7 +8,10 @@ from huggingface_hub import InferenceClient
 from e2b_code_interpreter import Sandbox
 from transformers import AutoTokenizer
 from traitlets.config import Config
-from jupyter_handler import JupyterNotebook
+try:
+    from .jupyter_handler import JupyterNotebook
+except ImportError:
+    from jupyter_handler import JupyterNotebook
 
 logger = logging.getLogger(__name__)
 
