@@ -67,6 +67,356 @@ const notebookTitles = {
 // Debounce timer for workspace saving
 let saveWorkspaceTimer = null;
 
+// Timeline data structure for sidebar
+// Maps tabId -> { type, title, events: [{type: 'user'|'assistant'|'notebook', content, childTabId?}], parentTabId?, isGenerating }
+const timelineData = {
+    0: { type: 'command', title: 'Task Center', events: [], parentTabId: null, isGenerating: false }
+};
+
+// Add event to timeline
+function addTimelineEvent(tabId, eventType, content, childTabId = null) {
+    if (!timelineData[tabId]) {
+        timelineData[tabId] = { type: 'unknown', title: 'Unknown', events: [], parentTabId: null, isGenerating: false };
+    }
+
+    // Truncate content for preview (first 80 chars)
+    const preview = content.length > 80 ? content.substring(0, 80) + '...' : content;
+
+    timelineData[tabId].events.push({
+        type: eventType,  // 'user', 'assistant', or 'notebook'
+        content: preview,
+        childTabId: childTabId,
+        timestamp: Date.now()
+    });
+
+    renderTimeline();
+}
+
+// Register a new notebook in timeline
+function registerNotebookInTimeline(tabId, type, title, parentTabId = null) {
+    timelineData[tabId] = {
+        type: type,
+        title: title,
+        events: [],
+        parentTabId: parentTabId,
+        isGenerating: false
+    };
+
+    // If this notebook was launched from another, add a notebook event to parent
+    if (parentTabId !== null && timelineData[parentTabId]) {
+        addTimelineEvent(parentTabId, 'notebook', title, tabId);
+    }
+
+    renderTimeline();
+}
+
+// Update generating state
+function setTimelineGenerating(tabId, isGenerating) {
+    if (timelineData[tabId]) {
+        timelineData[tabId].isGenerating = isGenerating;
+        renderTimeline();
+    }
+}
+
+// Update notebook title in timeline
+function updateTimelineTitle(tabId, title) {
+    if (timelineData[tabId]) {
+        timelineData[tabId].title = title;
+        renderTimeline();
+    }
+}
+
+// Remove notebook from timeline
+function removeFromTimeline(tabId) {
+    // Remove from parent's events if it was a child
+    const notebook = timelineData[tabId];
+    if (notebook && notebook.parentTabId !== null) {
+        const parent = timelineData[notebook.parentTabId];
+        if (parent) {
+            parent.events = parent.events.filter(e => e.childTabId !== tabId);
+        }
+    }
+    delete timelineData[tabId];
+    renderTimeline();
+}
+
+// Open a closed tab or switch to an existing one
+function openOrSwitchToTab(tabId) {
+    console.log('openOrSwitchToTab:', tabId, 'timelineData:', timelineData);
+    // Check for actual tab element (not timeline elements which also have data-tab-id)
+    const existingTab = document.querySelector(`.tab[data-tab-id="${tabId}"]`);
+    console.log('existingTab:', existingTab);
+    if (existingTab) {
+        // Tab exists, just switch to it
+        switchToTab(tabId);
+    } else {
+        // Tab was closed, need to recreate it with the SAME tabId
+        const notebook = timelineData[tabId];
+        console.log('notebook:', notebook);
+        if (notebook) {
+            console.log('Calling reopenClosedTab');
+            reopenClosedTab(tabId, notebook);
+        } else {
+            console.log('No notebook data found for tabId', tabId);
+        }
+    }
+}
+
+// Recreate a closed tab using its existing tabId (doesn't create new timeline entry)
+function reopenClosedTab(tabId, notebook) {
+    const type = notebook.type;
+    const title = notebook.savedTitle || notebook.title;
+
+    // Create tab element
+    const tab = document.createElement('div');
+    tab.className = 'tab';
+    tab.dataset.tabId = tabId;
+    tab.innerHTML = `
+        <span class="tab-title">${title}</span>
+        <span class="tab-status" style="display: none;"><span></span><span></span><span></span></span>
+        <span class="tab-close">×</span>
+    `;
+
+    // Insert into the dynamic tabs container
+    const dynamicTabs = document.getElementById('dynamicTabs');
+    dynamicTabs.appendChild(tab);
+
+    // Create content element - restore saved content if available
+    const content = document.createElement('div');
+    content.className = 'tab-content';
+    content.dataset.contentId = tabId;
+
+    if (notebook.savedContent) {
+        // Restore the saved content (includes all messages)
+        content.innerHTML = notebook.savedContent;
+    } else {
+        // Fallback: create fresh notebook content
+        content.innerHTML = createNotebookContent(type, tabId, title);
+    }
+
+    document.querySelector('.main-content').appendChild(content);
+
+    // Mark as no longer closed and clear saved content
+    notebook.isClosed = false;
+    delete notebook.savedContent;
+    delete notebook.savedTitle;
+
+    // Switch to the reopened tab
+    switchToTab(tabId);
+
+    // Re-attach event listeners for the restored content
+    if (type !== 'command-center') {
+        const input = content.querySelector('textarea');
+        const sendBtn = content.querySelector('.input-container button');
+
+        if (input && sendBtn) {
+            sendBtn.addEventListener('click', () => sendMessage(tabId));
+
+            // Auto-resize textarea
+            input.addEventListener('input', () => {
+                input.style.height = 'auto';
+                input.style.height = Math.min(input.scrollHeight, 200) + 'px';
+            });
+
+            // Enter to send, Shift+Enter for newline
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    sendMessage(tabId);
+                }
+            });
+        }
+
+        // If this is a code notebook, start the sandbox proactively
+        if (type === 'code') {
+            startSandbox(tabId);
+        }
+    }
+
+    // Update timeline to remove "closed" indicator
+    renderTimeline();
+
+    // Save workspace state
+    saveWorkspaceDebounced();
+}
+
+// Render the full timeline widget
+function renderTimeline() {
+    const sidebarContent = document.getElementById('sidebarNotebooks');
+    if (!sidebarContent) return;
+
+    // Get root notebooks (those without parents) - always include command center for workspace name
+    const rootNotebooks = Object.entries(timelineData)
+        .filter(([id, data]) => data.parentTabId === null);
+
+    let html = '';
+
+    for (const [tabId, notebook] of rootNotebooks) {
+        html += renderNotebookTimeline(parseInt(tabId), notebook);
+    }
+
+    sidebarContent.innerHTML = html;
+
+    // Update timeline line heights
+    updateTimelineLines();
+
+    // Add click handlers
+    console.log('Adding timeline click handlers, rows:', sidebarContent.querySelectorAll('.tl-row[data-tab-id]').length, 'boxes:', sidebarContent.querySelectorAll('.agent-box[data-tab-id]').length);
+    sidebarContent.querySelectorAll('.tl-row[data-tab-id]').forEach(row => {
+        row.style.cursor = 'pointer';
+        row.addEventListener('click', (e) => {
+            console.log('tl-row clicked, tabId:', row.dataset.tabId);
+            if (!e.target.closest('.collapse-toggle')) {
+                const clickTabId = parseInt(row.dataset.tabId);
+                openOrSwitchToTab(clickTabId);
+            }
+        });
+    });
+
+    sidebarContent.querySelectorAll('.agent-box[data-tab-id]').forEach(box => {
+        box.style.cursor = 'pointer';
+        box.addEventListener('click', (e) => {
+            console.log('agent-box clicked, tabId:', box.dataset.tabId);
+            e.stopPropagation(); // Prevent double-firing from parent tl-row
+            const clickTabId = parseInt(box.dataset.tabId);
+            openOrSwitchToTab(clickTabId);
+        });
+    });
+
+    // Also add click handler to tl-widget header (tl-name)
+    sidebarContent.querySelectorAll('.tl-widget[data-tab-id]').forEach(widget => {
+        const tlName = widget.querySelector('.tl-name');
+        if (tlName) {
+            tlName.style.cursor = 'pointer';
+            tlName.addEventListener('click', (e) => {
+                console.log('tl-name clicked, tabId:', widget.dataset.tabId);
+                e.stopPropagation();
+                const clickTabId = parseInt(widget.dataset.tabId);
+                openOrSwitchToTab(clickTabId);
+            });
+        }
+    });
+
+    sidebarContent.querySelectorAll('.collapse-toggle').forEach(toggle => {
+        toggle.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const nested = toggle.closest('.tl-nested');
+            if (nested) {
+                nested.classList.toggle('collapsed');
+                updateTimelineLines();
+            }
+        });
+    });
+}
+
+// Render a single notebook's timeline (recursive for nested)
+function renderNotebookTimeline(tabId, notebook, isNested = false) {
+    const isActive = activeTabId === tabId;
+    const isClosed = notebook.isClosed || false;
+    const typeLabels = { 'agent': 'AGENT', 'code': 'CODE', 'research': 'RESEARCH', 'chat': 'CHAT', 'command': 'TASKS' };
+    const typeLabel = typeLabels[notebook.type] || notebook.type.toUpperCase();
+
+    let html = `<div class="tl-widget${isNested ? '' : ' compact'}${isActive ? ' active' : ''}${isClosed ? ' closed' : ''}" data-tab-id="${tabId}">`;
+
+    if (!isNested) {
+        html += `<div class="tl-name">${escapeHtml(notebook.title)}</div>`;
+    }
+
+    html += `<div class="tl">`;
+
+    // Render each event
+    for (let i = 0; i < notebook.events.length; i++) {
+        const event = notebook.events[i];
+
+        if (event.type === 'user') {
+            html += `
+                <div class="tl-row turn user" data-tab-id="${tabId}">
+                    <div class="tl-dot" data-tooltip="${escapeHtml(event.content)}"></div>
+                </div>`;
+        } else if (event.type === 'assistant') {
+            html += `
+                <div class="tl-row turn" data-tab-id="${tabId}">
+                    <div class="tl-dot" data-tooltip="${escapeHtml(event.content)}"></div>
+                </div>`;
+        } else if (event.type === 'notebook' && event.childTabId !== null) {
+            const childNotebook = timelineData[event.childTabId];
+            if (childNotebook) {
+                const childTypeLabel = typeLabels[childNotebook.type] || childNotebook.type.toUpperCase();
+                const childIsGenerating = childNotebook.isGenerating;
+                const turnCount = childNotebook.events.length;
+
+                html += `
+                    <div class="tl-row has-agent" data-tab-id="${event.childTabId}">
+                        <div class="tl-dot" data-tooltip="${escapeHtml(event.content)}"></div>
+                        <div class="agent-box" data-tab-id="${event.childTabId}">
+                            <div class="agent-header">${childTypeLabel}</div>
+                            <div class="agent-body">
+                                <span class="agent-body-text">${escapeHtml(childNotebook.title)}</span>
+                                <div class="agent-status">
+                                    <span>${turnCount} turns</span>
+                                    ${childIsGenerating ? `
+                                        <div class="agent-progress"><span></span><span></span><span></span></div>
+                                    ` : `
+                                        <div class="agent-done"></div>
+                                    `}
+                                </div>
+                            </div>
+                        </div>
+                    </div>`;
+
+                // Render nested timeline if child has events
+                if (childNotebook.events.length > 0) {
+                    html += `
+                        <div class="tl-nested">
+                            <div class="collapse-toggle"></div>
+                            ${renderNotebookTimeline(event.childTabId, childNotebook, true)}
+                        </div>`;
+                }
+            }
+        }
+    }
+
+    // Show generating indicator if currently generating and no events yet
+    if (notebook.isGenerating && notebook.events.length === 0) {
+        html += `
+            <div class="tl-row turn">
+                <div class="tl-dot generating"></div>
+            </div>`;
+    }
+
+    html += `</div></div>`;
+
+    return html;
+}
+
+// Update timeline line heights (from demo)
+function updateTimelineLines() {
+    document.querySelectorAll('.tl').forEach(tl => {
+        const rows = Array.from(tl.children).filter(el => el.classList.contains('tl-row'));
+        if (rows.length < 1) return;
+
+        const firstRow = rows[0];
+        const firstDot = firstRow.querySelector('.tl-dot');
+        if (!firstDot) return;
+
+        const lastRow = rows[rows.length - 1];
+        const lastDot = lastRow.querySelector('.tl-dot');
+        if (!lastDot) return;
+
+        const tlRect = tl.getBoundingClientRect();
+        const firstDotRect = firstDot.getBoundingClientRect();
+        const lastDotRect = lastDot.getBoundingClientRect();
+
+        const dotOffset = 2;
+        const isNested = tl.closest('.tl-nested') !== null;
+        const lineTop = isNested ? -6 : (firstDotRect.top - tlRect.top + dotOffset);
+        const lineBottom = lastDotRect.top - tlRect.top + dotOffset;
+
+        tl.style.setProperty('--line-top', lineTop + 'px');
+        tl.style.setProperty('--line-height', (lineBottom - lineTop) + 'px');
+    });
+}
+
 // Initialize
 document.addEventListener('DOMContentLoaded', async () => {
     await loadSettings();
@@ -265,6 +615,12 @@ async function onSessionSelected(sessionName) {
     const renameInput = document.getElementById('currentSessionRename');
     if (renameInput) renameInput.value = sessionName;
 
+    // Update timeline title to show session name
+    if (timelineData[0]) {
+        timelineData[0].title = sessionName;
+        renderTimeline();
+    }
+
     // Load workspace for this session
     await loadWorkspace();
 
@@ -330,6 +686,12 @@ async function renameSession(oldName, newName) {
             // Update displays
             const nameEl = document.getElementById('currentSessionName');
             if (nameEl) nameEl.textContent = data.name;
+
+            // Update timeline title
+            if (timelineData[0]) {
+                timelineData[0].title = data.name;
+                renderTimeline();
+            }
 
             await refreshSessionsList();
             return true;
@@ -558,7 +920,7 @@ function initializeSessionListeners() {
     }
 }
 
-function createNotebookTab(type, initialMessage = null, autoSwitch = true, taskId = null) {
+function createNotebookTab(type, initialMessage = null, autoSwitch = true, taskId = null, parentTabId = null) {
     const tabId = tabCounter++;
 
     // Use task_id if provided, otherwise generate default title
@@ -574,6 +936,9 @@ function createNotebookTab(type, initialMessage = null, autoSwitch = true, taskI
     } else {
         title = notebookTitles[type];
     }
+
+    // Register in timeline
+    registerNotebookInTimeline(tabId, type, title, parentTabId);
 
     // Create tab
     const tab = document.createElement('div');
@@ -595,7 +960,7 @@ function createNotebookTab(type, initialMessage = null, autoSwitch = true, taskI
     content.dataset.contentId = tabId;
     content.innerHTML = createNotebookContent(type, tabId, title);
 
-    document.querySelector('.content-area').appendChild(content);
+    document.querySelector('.main-content').appendChild(content);
 
     // Only switch to new tab if autoSwitch is true
     if (autoSwitch) {
@@ -702,9 +1067,9 @@ function switchToTab(tabId) {
         content.classList.remove('active');
     });
 
-    // Activate selected tab
-    const tab = document.querySelector(`[data-tab-id="${tabId}"]`);
-    const content = document.querySelector(`[data-content-id="${tabId}"]`);
+    // Activate selected tab (use .tab selector to avoid matching timeline elements)
+    const tab = document.querySelector(`.tab[data-tab-id="${tabId}"]`);
+    const content = document.querySelector(`.tab-content[data-content-id="${tabId}"]`);
 
     if (content) {
         // For settings, there's no tab, just show the content
@@ -720,6 +1085,9 @@ function switchToTab(tabId) {
             saveWorkspaceDebounced();
         }
     }
+
+    // Update timeline to reflect active tab
+    renderTimeline();
 }
 
 function closeTab(tabId) {
@@ -731,8 +1099,16 @@ function closeTab(tabId) {
     if (tab && content) {
         // Check if this is a code notebook and stop its sandbox
         const chatContainer = content.querySelector('.chat-container');
-        if (chatContainer && chatContainer.dataset.notebookType === 'code') {
+        const notebookType = chatContainer?.dataset.notebookType || 'chat';
+
+        if (notebookType === 'code') {
             stopSandbox(tabId);
+        }
+
+        // Save the tab's content BEFORE removing from DOM so we can restore it later
+        if (timelineData[tabId]) {
+            timelineData[tabId].savedContent = content.innerHTML;
+            timelineData[tabId].savedTitle = tab.querySelector('.tab-title')?.textContent;
         }
 
         // Clean up task_id mapping
@@ -745,6 +1121,12 @@ function closeTab(tabId) {
 
         tab.remove();
         content.remove();
+
+        // Mark as closed in timeline (don't remove - allow reopening)
+        if (timelineData[tabId]) {
+            timelineData[tabId].isClosed = true;
+            renderTimeline();
+        }
 
         // Switch to command center if closing active tab
         if (activeTabId === tabId) {
@@ -816,6 +1198,9 @@ async function sendMessage(tabId) {
     userMsg.innerHTML = `<div class="message-content">${parseMarkdown(message.trim())}</div>`;
     chatContainer.appendChild(userMsg);
 
+    // Add to timeline
+    addTimelineEvent(tabId, 'user', message);
+
     // Scroll the notebook body (the actual scrolling container) to bottom
     const notebookBody = chatContainer.closest('.notebook-body');
     if (notebookBody) {
@@ -886,6 +1271,8 @@ async function generateNotebookTitle(tabId, query) {
                     titleEl.textContent = title.toUpperCase();
                     // Save workspace after title update
                     saveWorkspaceDebounced();
+                    // Update timeline to reflect new title
+                    updateTimelineTitle(tabId, title.toUpperCase());
                 }
             }
         }
@@ -1071,7 +1458,8 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         if (!currentMessageEl) {
                             currentMessageEl = createAssistantMessage(chatContainer);
                         }
-                        appendToMessage(currentMessageEl, parseMarkdown(data.content));
+                        fullResponse += data.content;
+                        appendToMessage(currentMessageEl, parseMarkdown(fullResponse));
                         scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'code') {
@@ -1085,18 +1473,25 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         createCodeCell(chatContainer, data.code, null, false, true);
                         currentMessageEl = null;
                         scrollChatToBottom(chatContainer);
+                        // Add to timeline - show code snippet preview
+                        const codePreview = data.code ? data.code.split('\n')[0] : 'code execution';
+                        addTimelineEvent(tabId, 'assistant', `[code] ${codePreview}`);
 
                     } else if (data.type === 'upload') {
                         // File upload notification
                         createUploadMessage(chatContainer, data.paths, data.output);
                         currentMessageEl = null;
                         scrollChatToBottom(chatContainer);
+                        // Add to timeline
+                        addTimelineEvent(tabId, 'assistant', `[upload] ${data.paths?.join(', ') || 'files'}`);
 
                     } else if (data.type === 'download') {
                         // File download notification
                         createDownloadMessage(chatContainer, data.paths, data.output);
                         currentMessageEl = null;
                         scrollChatToBottom(chatContainer);
+                        // Add to timeline
+                        addTimelineEvent(tabId, 'assistant', `[download] ${data.paths?.join(', ') || 'files'}`);
 
                     } else if (data.type === 'generating') {
                         // Still generating - no action needed
@@ -1163,6 +1558,9 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         // Research queries generated
                         createQueriesMessage(chatContainer, data.queries, data.iteration);
                         scrollChatToBottom(chatContainer);
+                        // Add to timeline
+                        const queryPreview = data.queries?.[0] || 'search queries';
+                        addTimelineEvent(tabId, 'assistant', `[search] ${queryPreview}`);
 
                     } else if (data.type === 'progress') {
                         // Research progress
@@ -1191,6 +1589,8 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         // Final research report
                         createReportMessage(chatContainer, data.content, data.sources_count, data.websites_visited);
                         scrollChatToBottom(chatContainer);
+                        // Add to timeline
+                        addTimelineEvent(tabId, 'assistant', `[report] ${data.sources_count || 0} sources, ${data.websites_visited || 0} sites`);
 
                     } else if (data.type === 'content') {
                         // Regular streaming content (non-code notebooks)
@@ -1238,7 +1638,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                             showActionWidget(chatContainer, notebookType, initialMessage, targetTabId, taskId);
                             // Store tool call ID for this notebook tab so we can send result back
                             toolCallIds[targetTabId] = toolCallId;
-                        }, taskId);
+                        }, taskId, tabId);
 
                         // Reset current message element so any subsequent thinking starts fresh
                         currentMessageEl = null;
@@ -1275,7 +1675,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
 
                                 handleActionToken(action, actionMessage, (targetTabId) => {
                                     showActionWidget(chatContainer, action, actionMessage, targetTabId);
-                                });
+                                }, null, tabId);
                             }
                         }
 
@@ -1303,6 +1703,11 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                     }
                 }
             }
+        }
+
+        // Add assistant response to timeline
+        if (fullResponse && tabId !== undefined) {
+            addTimelineEvent(tabId, 'assistant', fullResponse);
         }
     } catch (error) {
         hideProgressWidget(chatContainer);
@@ -1489,7 +1894,19 @@ function showActionWidget(chatContainer, action, message, targetTabId, taskId = 
     const clickableArea = widget.querySelector('.action-widget-clickable');
 
     const clickHandler = () => {
-        switchToTab(parseInt(targetTabId));
+        const tabId = parseInt(targetTabId);
+        // Check if the tab still exists (use .tab to avoid matching timeline elements)
+        const tab = document.querySelector(`.tab[data-tab-id="${tabId}"]`);
+        if (tab) {
+            // Tab exists, just switch to it
+            switchToTab(tabId);
+        } else {
+            // Tab was closed - restore from timeline data
+            const notebook = timelineData[tabId];
+            if (notebook) {
+                reopenClosedTab(tabId, notebook);
+            }
+        }
     };
 
     clickableArea.addEventListener('click', clickHandler);
@@ -1597,7 +2014,7 @@ function sendMessageToTab(tabId, message) {
     sendMessage(tabId);
 }
 
-function handleActionToken(action, message, callback, taskId = null) {
+function handleActionToken(action, message, callback, taskId = null, parentTabId = null) {
     // Check if a notebook with this task_id already exists
     if (taskId && taskIdToTabId[taskId]) {
         const existingTabId = taskIdToTabId[taskId];
@@ -1619,9 +2036,9 @@ function handleActionToken(action, message, callback, taskId = null) {
     // Open the notebook with the extracted message as initial prompt
     // Don't auto-switch to the new tab (autoSwitch = false)
     setTimeout(() => {
-        const tabId = createNotebookTab(action, message, false, taskId);
+        const newTabId = createNotebookTab(action, message, false, taskId, parentTabId);
         if (callback) {
-            callback(tabId);
+            callback(newTabId);
         }
     }, 500);
 }
@@ -1643,6 +2060,9 @@ function setTabGenerating(tabId, isGenerating) {
             statusIndicator.style.display = 'none';
         }, 300);
     }
+
+    // Update timeline to reflect generating state
+    setTimelineGenerating(tabId, isGenerating);
 }
 
 function escapeHtml(text) {
@@ -1833,7 +2253,7 @@ function restoreTab(tabData) {
     content.className = 'tab-content';
     content.dataset.contentId = tabData.id;
     content.innerHTML = createNotebookContent(tabData.type, tabData.id);
-    document.querySelector('.content-area').appendChild(content);
+    document.querySelector('.main-content').appendChild(content);
 
     // Add event listeners for the new content
     const input = content.querySelector('textarea');
@@ -2015,16 +2435,16 @@ function renderActionWidget(data) {
         clickableArea.addEventListener('click', () => {
             const tabId = parseInt(data.targetTabId);
             if (!isNaN(tabId)) {
-                // Check if the tab still exists
-                const tab = document.querySelector(`[data-tab-id="${tabId}"]`);
+                // Check if the tab still exists (use .tab to avoid matching timeline elements)
+                const tab = document.querySelector(`.tab[data-tab-id="${tabId}"]`);
                 if (tab) {
                     // Tab exists, just switch to it
                     switchToTab(tabId);
                 } else {
-                    // Tab was closed, recreate it
-                    const notebookType = data.actionType?.toLowerCase();
-                    if (notebookType) {
-                        createNotebookTab(notebookType, data.query, true);
+                    // Tab was closed - restore from timeline data
+                    const notebook = timelineData[tabId];
+                    if (notebook) {
+                        reopenClosedTab(tabId, notebook);
                     }
                 }
             }
