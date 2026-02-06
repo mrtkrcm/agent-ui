@@ -2,6 +2,7 @@
 let tabCounter = 1;
 let activeTabId = 0;
 let currentSession = null;  // Name of the current session
+const collapsedAgents = new Set();  // Track collapsed agent tab IDs
 
 // Fetch random isotope name from backend
 async function generateSessionName() {
@@ -73,6 +74,46 @@ const timelineData = {
     0: { type: 'command', title: 'Task Center', events: [], parentTabId: null, isGenerating: false }
 };
 
+// Reset all local state for session switching (without page reload)
+function resetLocalState() {
+    // Reset counters
+    tabCounter = 1;
+    activeTabId = 0;
+    currentSession = null;
+    collapsedAgents.clear();
+
+    // Clear object maps
+    Object.keys(actionWidgets).forEach(k => delete actionWidgets[k]);
+    Object.keys(toolCallIds).forEach(k => delete toolCallIds[k]);
+    Object.keys(taskIdToTabId).forEach(k => delete taskIdToTabId[k]);
+    notebookCounters = { agent: 0, code: 0, research: 0, chat: 0 };
+
+    // Reset timeline data
+    Object.keys(timelineData).forEach(k => delete timelineData[k]);
+    timelineData[0] = { type: 'command', title: 'Task Center', events: [], parentTabId: null, isGenerating: false };
+
+    // Clear dynamic tabs from DOM
+    const dynamicTabs = document.getElementById('dynamicTabs');
+    if (dynamicTabs) dynamicTabs.innerHTML = '';
+
+    // Remove all dynamic tab content elements (keep tab-content[data-content-id="0"])
+    document.querySelectorAll('.tab-content').forEach(el => {
+        if (el.dataset.contentId !== '0') el.remove();
+    });
+
+    // Clear command center messages
+    const commandMessages = document.getElementById('messages-command');
+    if (commandMessages) commandMessages.innerHTML = '';
+
+    // Close sessions panel if open
+    const sessionsPanel = document.getElementById('sessionsPanel');
+    const sessionsBtn = document.getElementById('sessionsBtn');
+    const appContainer = document.querySelector('.app-container');
+    if (sessionsPanel) sessionsPanel.classList.remove('active');
+    if (sessionsBtn) sessionsBtn.classList.remove('active');
+    if (appContainer) appContainer.classList.remove('sessions-panel-open');
+}
+
 // Add event to timeline
 function addTimelineEvent(tabId, eventType, content, childTabId = null) {
     if (!timelineData[tabId]) {
@@ -142,22 +183,16 @@ function removeFromTimeline(tabId) {
 
 // Open a closed tab or switch to an existing one
 function openOrSwitchToTab(tabId) {
-    console.log('openOrSwitchToTab:', tabId, 'timelineData:', timelineData);
     // Check for actual tab element (not timeline elements which also have data-tab-id)
     const existingTab = document.querySelector(`.tab[data-tab-id="${tabId}"]`);
-    console.log('existingTab:', existingTab);
     if (existingTab) {
         // Tab exists, just switch to it
         switchToTab(tabId);
     } else {
         // Tab was closed, need to recreate it with the SAME tabId
         const notebook = timelineData[tabId];
-        console.log('notebook:', notebook);
         if (notebook) {
-            console.log('Calling reopenClosedTab');
             reopenClosedTab(tabId, notebook);
-        } else {
-            console.log('No notebook data found for tabId', tabId);
         }
     }
 }
@@ -261,11 +296,9 @@ function renderTimeline() {
     updateTimelineLines();
 
     // Add click handlers
-    console.log('Adding timeline click handlers, rows:', sidebarContent.querySelectorAll('.tl-row[data-tab-id]').length, 'boxes:', sidebarContent.querySelectorAll('.agent-box[data-tab-id]').length);
     sidebarContent.querySelectorAll('.tl-row[data-tab-id]').forEach(row => {
         row.style.cursor = 'pointer';
         row.addEventListener('click', (e) => {
-            console.log('tl-row clicked, tabId:', row.dataset.tabId);
             if (!e.target.closest('.collapse-toggle')) {
                 const clickTabId = parseInt(row.dataset.tabId);
                 openOrSwitchToTab(clickTabId);
@@ -276,20 +309,18 @@ function renderTimeline() {
     sidebarContent.querySelectorAll('.agent-box[data-tab-id]').forEach(box => {
         box.style.cursor = 'pointer';
         box.addEventListener('click', (e) => {
-            console.log('agent-box clicked, tabId:', box.dataset.tabId);
             e.stopPropagation(); // Prevent double-firing from parent tl-row
             const clickTabId = parseInt(box.dataset.tabId);
             openOrSwitchToTab(clickTabId);
         });
     });
 
-    // Also add click handler to tl-widget header (tl-name)
+    // Add click handler to workspace block header
     sidebarContent.querySelectorAll('.tl-widget[data-tab-id]').forEach(widget => {
-        const tlName = widget.querySelector('.tl-name');
-        if (tlName) {
-            tlName.style.cursor = 'pointer';
-            tlName.addEventListener('click', (e) => {
-                console.log('tl-name clicked, tabId:', widget.dataset.tabId);
+        const workspaceBlock = widget.querySelector('.workspace-block');
+        if (workspaceBlock) {
+            workspaceBlock.style.cursor = 'pointer';
+            workspaceBlock.addEventListener('click', (e) => {
                 e.stopPropagation();
                 const clickTabId = parseInt(widget.dataset.tabId);
                 openOrSwitchToTab(clickTabId);
@@ -300,10 +331,24 @@ function renderTimeline() {
     sidebarContent.querySelectorAll('.collapse-toggle').forEach(toggle => {
         toggle.addEventListener('click', (e) => {
             e.stopPropagation();
-            const nested = toggle.closest('.tl-nested');
-            if (nested) {
-                nested.classList.toggle('collapsed');
-                updateTimelineLines();
+            // Toggle is now in .tl-row.has-agent, find the sibling .tl-nested
+            const row = toggle.closest('.tl-row.has-agent');
+            if (row) {
+                const nested = row.nextElementSibling;
+                if (nested && nested.classList.contains('tl-nested')) {
+                    const childTabId = nested.dataset.childTabId;
+                    nested.classList.toggle('collapsed');
+                    toggle.classList.toggle('collapsed');
+                    // Track collapsed state
+                    if (childTabId) {
+                        if (nested.classList.contains('collapsed')) {
+                            collapsedAgents.add(childTabId);
+                        } else {
+                            collapsedAgents.delete(childTabId);
+                        }
+                    }
+                    updateTimelineLines();
+                }
             }
         });
     });
@@ -319,7 +364,11 @@ function renderNotebookTimeline(tabId, notebook, isNested = false) {
     let html = `<div class="tl-widget${isNested ? '' : ' compact'}${isActive ? ' active' : ''}${isClosed ? ' closed' : ''}" data-tab-id="${tabId}">`;
 
     if (!isNested) {
-        html += `<div class="tl-name">${escapeHtml(notebook.title)}</div>`;
+        // Workspace header - left edge aligned with vertical line
+        html += `<div class="workspace-block">
+            <div class="workspace-label">PROJECT</div>
+            <div class="workspace-name">${escapeHtml(notebook.title)}</div>
+        </div>`;
     }
 
     html += `<div class="tl">`;
@@ -345,11 +394,16 @@ function renderNotebookTimeline(tabId, notebook, isNested = false) {
                 const childIsGenerating = childNotebook.isGenerating;
                 const turnCount = childNotebook.events.length;
 
+                const hasEvents = childNotebook.events.length > 0;
+                const isCollapsed = collapsedAgents.has(String(event.childTabId));
                 html += `
-                    <div class="tl-row has-agent" data-tab-id="${event.childTabId}">
+                    <div class="tl-row has-agent${hasEvents ? ' has-nested' : ''}" data-tab-id="${event.childTabId}">
                         <div class="tl-dot" data-tooltip="${escapeHtml(event.content)}"></div>
                         <div class="agent-box" data-tab-id="${event.childTabId}">
-                            <div class="agent-header">${childTypeLabel}</div>
+                            <div class="agent-header">
+                                ${hasEvents ? `<div class="collapse-toggle${isCollapsed ? ' collapsed' : ''}"></div>` : ''}
+                                <span>${childTypeLabel}</span>
+                            </div>
                             <div class="agent-body">
                                 <span class="agent-body-text">${escapeHtml(childNotebook.title)}</span>
                                 <div class="agent-status">
@@ -365,12 +419,20 @@ function renderNotebookTimeline(tabId, notebook, isNested = false) {
                     </div>`;
 
                 // Render nested timeline if child has events
-                if (childNotebook.events.length > 0) {
+                if (hasEvents) {
+                    const isComplete = !childIsGenerating;
                     html += `
-                        <div class="tl-nested">
-                            <div class="collapse-toggle"></div>
+                        <div class="tl-nested${isComplete ? ' complete' : ''}${isCollapsed ? ' collapsed' : ''}" data-child-tab-id="${event.childTabId}">
                             ${renderNotebookTimeline(event.childTabId, childNotebook, true)}
                         </div>`;
+                    // Return row with dot on parent line - only when subagent is complete
+                    if (isComplete) {
+                        html += `
+                        <div class="tl-row tl-return">
+                            <div class="tl-dot"></div>
+                            <div class="tl-return-connector"></div>
+                        </div>`;
+                    }
                 }
             }
         }
@@ -389,7 +451,7 @@ function renderNotebookTimeline(tabId, notebook, isNested = false) {
     return html;
 }
 
-// Update timeline line heights (from demo)
+// Update timeline line heights and return line positions
 function updateTimelineLines() {
     document.querySelectorAll('.tl').forEach(tl => {
         const rows = Array.from(tl.children).filter(el => el.classList.contains('tl-row'));
@@ -414,6 +476,71 @@ function updateTimelineLines() {
 
         tl.style.setProperty('--line-top', lineTop + 'px');
         tl.style.setProperty('--line-height', (lineBottom - lineTop) + 'px');
+    });
+
+    // Position return rows to align with last nested dot or agent-box
+    document.querySelectorAll('.tl-nested').forEach(nested => {
+        const returnRow = nested.nextElementSibling;
+        if (!returnRow || !returnRow.classList.contains('tl-return')) return;
+
+        const isCollapsed = nested.classList.contains('collapsed');
+        const connector = returnRow.querySelector('.tl-return-connector');
+        const returnDot = returnRow.querySelector('.tl-dot');
+        if (!returnDot) return;
+
+        // Reset position first to get accurate baseline measurement
+        returnRow.style.top = '0';
+
+        // Find the agent-box in the previous sibling row
+        const agentRow = nested.previousElementSibling;
+        const agentBox = agentRow?.querySelector('.agent-box');
+
+        if (isCollapsed && agentBox) {
+            // When collapsed: align return dot with bottom of agent-box
+            const agentBoxRect = agentBox.getBoundingClientRect();
+            const returnDotRect = returnDot.getBoundingClientRect();
+
+            // Align return dot's top with agent-box bottom
+            const yOffset = agentBoxRect.bottom - returnDotRect.top - 3;
+            returnRow.style.top = yOffset + 'px';
+
+            if (connector) {
+                // Connector goes from return dot to agent-box
+                const connectorWidth = agentBoxRect.left - returnDotRect.right;
+                connector.style.width = Math.max(0, connectorWidth) + 'px';
+                connector.style.background = 'var(--theme-accent)';
+            }
+        } else {
+            // When expanded: align return dot with last nested dot
+            const nestedTl = nested.querySelector('.tl');
+            if (!nestedTl) return;
+
+            const nestedRows = Array.from(nestedTl.children).filter(el => el.classList.contains('tl-row'));
+            if (nestedRows.length === 0) return;
+
+            const lastNestedRow = nestedRows[nestedRows.length - 1];
+            const lastNestedDot = lastNestedRow.querySelector('.tl-dot');
+
+            if (lastNestedDot && returnDot) {
+                const lastNestedRect = lastNestedDot.getBoundingClientRect();
+                const returnDotRect = returnDot.getBoundingClientRect();
+
+                // Calculate offset to align Y positions
+                const yOffset = lastNestedRect.top - returnDotRect.top;
+                returnRow.style.top = yOffset + 'px';
+
+                // Connector width: from return dot to nested timeline's vertical line
+                if (connector) {
+                    const nestedTlRect = nestedTl.getBoundingClientRect();
+                    // Nested vertical line is at left: 2px from nested .tl
+                    const nestedLineX = nestedTlRect.left + 2;
+                    const connectorWidth = nestedLineX - returnDotRect.right;
+
+                    connector.style.width = Math.max(0, connectorWidth) + 'px';
+                    connector.style.background = '#ccc';
+                }
+            }
+        }
     });
 }
 
@@ -457,6 +584,39 @@ function initializeEventListeners() {
                 e.preventDefault();
                 sendMessage(0);
             }
+        });
+    }
+
+    // Collapse all / Expand all buttons
+    const collapseAllBtn = document.getElementById('collapseAllBtn');
+    const expandAllBtn = document.getElementById('expandAllBtn');
+
+    if (collapseAllBtn) {
+        collapseAllBtn.addEventListener('click', () => {
+            document.querySelectorAll('.tl-nested').forEach(nested => {
+                const childTabId = nested.dataset.childTabId;
+                if (childTabId) {
+                    collapsedAgents.add(childTabId);
+                }
+                nested.classList.add('collapsed');
+            });
+            document.querySelectorAll('.collapse-toggle').forEach(toggle => {
+                toggle.classList.add('collapsed');
+            });
+            updateTimelineLines();
+        });
+    }
+
+    if (expandAllBtn) {
+        expandAllBtn.addEventListener('click', () => {
+            collapsedAgents.clear();
+            document.querySelectorAll('.tl-nested').forEach(nested => {
+                nested.classList.remove('collapsed');
+            });
+            document.querySelectorAll('.collapse-toggle').forEach(toggle => {
+                toggle.classList.remove('collapsed');
+            });
+            updateTimelineLines();
         });
     }
 
@@ -658,8 +818,9 @@ async function selectSession(name) {
             body: JSON.stringify({ name })
         });
         if (response.ok) {
-            // Reload the page to reset all state
-            window.location.reload();
+            // Reset local state and load the selected session
+            resetLocalState();
+            await onSessionSelected(name);
             return true;
         } else {
             const error = await response.json();
@@ -1930,27 +2091,7 @@ async function updateActionWidgetWithResult(tabId, resultContent, figures) {
         orbitIndicator.replaceWith(doneIndicator);
     }
 
-    // Send result back to backend to update conversation history
-    const toolCallId = toolCallIds[tabId];
-    if (toolCallId) {
-        try {
-            // Get the command center tab ID (tab 0)
-            const commandTabId = '0';
-
-            await fetch('/api/conversation/add-tool-response', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    tab_id: commandTabId,
-                    tool_call_id: toolCallId,
-                    content: resultContent
-                })
-            });
-        } catch (error) {
-            console.error('Failed to update conversation history with result:', error);
-        }
-    }
-
+    // Process and display result content FIRST (before async operations)
     // Replace <figure_x> tags with placeholders BEFORE markdown processing
     let processedContent = resultContent;
     const figurePlaceholders = {};
@@ -1998,6 +2139,22 @@ async function updateActionWidgetWithResult(tabId, resultContent, figures) {
             <div class="section-content">${html}</div>
         `;
         body.appendChild(resultSection);
+    }
+
+    // Send result back to backend to update conversation history (non-blocking)
+    const toolCallId = toolCallIds[tabId];
+    if (toolCallId) {
+        fetch('/api/conversation/add-tool-response', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                tab_id: '0',
+                tool_call_id: toolCallId,
+                content: resultContent
+            })
+        }).catch(error => {
+            console.error('Failed to update conversation history with result:', error);
+        });
     }
 }
 
@@ -2215,6 +2372,14 @@ function restoreWorkspace(workspace) {
         'chat': 0
     };
 
+    // Restore timeline data before tabs so renderTimeline works
+    if (workspace.timelineData) {
+        Object.keys(timelineData).forEach(k => delete timelineData[k]);
+        for (const [tabId, data] of Object.entries(workspace.timelineData)) {
+            timelineData[tabId] = data;
+        }
+    }
+
     // Restore tabs (skip command center as it already exists in HTML)
     const tabs = workspace.tabs || [];
     for (const tabData of tabs) {
@@ -2231,6 +2396,9 @@ function restoreWorkspace(workspace) {
     if (workspace.activeTabId !== undefined) {
         switchToTab(workspace.activeTabId);
     }
+
+    // Render timeline after everything is restored
+    renderTimeline();
 }
 
 function restoreTab(tabData) {
@@ -2532,7 +2700,8 @@ function serializeWorkspace() {
         tabCounter: tabCounter,
         activeTabId: activeTabId,
         notebookCounters: notebookCounters,
-        tabs: []
+        tabs: [],
+        timelineData: serializeTimelineData()
     };
 
     // Serialize command center (tab 0)
@@ -2551,6 +2720,22 @@ function serializeWorkspace() {
     }
 
     return workspace;
+}
+
+function serializeTimelineData() {
+    const serialized = {};
+    for (const [tabId, data] of Object.entries(timelineData)) {
+        // Clone but strip savedContent (large HTML, not needed for timeline)
+        serialized[tabId] = {
+            type: data.type,
+            title: data.title,
+            events: data.events,
+            parentTabId: data.parentTabId,
+            isGenerating: false,
+            isClosed: data.isClosed || false
+        };
+    }
+    return serialized;
 }
 
 function serializeTab(tabId, type) {

@@ -301,8 +301,37 @@ body {
 .legend-box {
     width: 12px;
     height: 6px;
-    background: var(--theme-accent);
+    background: white;
+    border: 1px solid var(--theme-accent);
     border-radius: 1px;
+}
+
+/* Sidebar Controls */
+.sidebar-controls {
+    padding: 8px 12px;
+    border-top: 1px solid #e0e0e0;
+    display: flex;
+    gap: 8px;
+}
+
+.sidebar-controls button {
+    flex: 1;
+    padding: 4px 8px;
+    font-size: 8px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    background: #f5f5f5;
+    border: 1px solid #ddd;
+    color: #666;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.2s;
+}
+
+.sidebar-controls button:hover {
+    background: #eee;
+    border-color: #ccc;
+    color: #333;
 }
 
 /* Timeline Widget */
@@ -330,13 +359,53 @@ body {
     font-size: 8px;
 }
 
-.tl-name {
-    margin-bottom: 8px;
-    font-weight: 500;
-    font-size: 10px;
+/* Workspace block - left edge aligned with vertical line */
+.workspace-block {
+    display: flex;
+    align-items: stretch;
+    margin-bottom: 12px;
+    margin-left: 4px;  /* Align left edge with vertical line at 4px */
+    position: relative;
+    border: 1px solid var(--theme-accent);
+}
+
+/* Line connecting workspace block to timeline */
+.tl-widget.compact > .workspace-block::after {
+    content: '';
+    position: absolute;
+    left: -1px;  /* Align with vertical line */
+    top: calc(100% + 1px);  /* Start below the border */
+    width: 1px;
+    height: 12px;
+    background: #ccc;
+}
+
+.workspace-label {
+    padding: 3px 6px;
+    font-size: 8px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+    background: var(--theme-accent);
+    color: #fff;
+    flex-shrink: 0;
+}
+
+.workspace-name {
+    padding: 3px 8px;
+    font-size: 9px;
+    background: #fafafa;
+    color: #333;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+}
+
+.tl-widget.closed .workspace-block {
+    opacity: 0.5;
 }
 
 /* Timeline - vertical line from first to last dot */
@@ -346,7 +415,7 @@ body {
     padding-left: 16px;
 }
 
-/* The vertical line */
+/* The vertical line - centered on dots */
 .tl::before {
     content: '';
     position: absolute;
@@ -378,6 +447,7 @@ body {
     background: var(--theme-accent);
     cursor: pointer;
     transition: transform 0.1s;
+    z-index: 2;
 }
 
 .tl-dot:hover {
@@ -442,6 +512,9 @@ body {
 }
 
 .agent-header {
+    display: flex;
+    align-items: center;
+    gap: 4px;
     padding: 3px 6px;
     font-size: 8px;
     font-weight: 600;
@@ -451,6 +524,31 @@ body {
     background: var(--theme-accent);
     color: #fff;
     flex-shrink: 0;
+}
+
+/* Collapse toggle - inside agent header, white arrow */
+.agent-header .collapse-toggle {
+    width: 8px;
+    height: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.agent-header .collapse-toggle::before {
+    content: '';
+    width: 0;
+    height: 0;
+    border-left: 3px solid transparent;
+    border-right: 3px solid transparent;
+    border-top: 4px solid #fff;
+    transition: transform 0.2s;
+}
+
+.agent-header .collapse-toggle.collapsed::before {
+    transform: rotate(-90deg);
 }
 
 .agent-body {
@@ -539,37 +637,38 @@ body {
 
 .tl-nested .tl {
     margin-left: 0;
-    padding-top: 12px;
+    padding-top: 2px;
 }
 
-/* Collapse toggle */
-.collapse-toggle {
+/* Return row - positioned dynamically by JS to align with last nested dot */
+.tl-row.tl-return {
+    position: relative;
+}
+
+/* Horizontal connector - positioned from dot's right edge, width set by JS */
+.tl-return-connector {
     position: absolute;
-    left: 0;
+    left: -11px;  /* dot is at -16px, width 5px, so right edge is -11px */
     top: 0;
-    width: 5px;
-    height: 5px;
-    cursor: pointer;
-    z-index: 2;
-    border-left: 2.5px solid transparent;
-    border-right: 2.5px solid transparent;
-    border-top: 5px solid var(--theme-accent);
-    transition: transform 0.2s;
-}
-
-.tl-nested.collapsed .collapse-toggle {
-    transform: rotate(-90deg);
+    height: 1px;
+    background: #ccc;
 }
 
 /* Collapsible sub-agents */
-.tl-nested.collapsed .tl-row {
+.tl-nested.collapsed .tl-row,
+.tl-nested.collapsed .tl-widget {
     display: none;
 }
 
 .tl-nested.collapsed .tl {
-    --line-height: 8px !important;
+    --line-height: 0 !important;
+    --line-top: 0 !important;
     padding-top: 0;
-    min-height: 12px;
+    min-height: 0;
+}
+
+.tl-nested.collapsed .tl::before {
+    display: none;
 }
 
 /* Main Content Area (right of sidebar) */
@@ -2310,17 +2409,26 @@ body {
 
 /* Markdown tables */
 .markdown-table,
-.message-content table {
+.message-content table,
+.result-preview-content table,
+.action-widget-result table,
+.action-widget .section-content table,
+.report-content table {
     border-collapse: collapse;
     width: 100%;
     margin: 12px 0;
     font-size: 12px;
     background: white;
     border: 1px solid #e0e0e0;
+    table-layout: auto;
 }
 
 .markdown-table th,
-.message-content table th {
+.message-content table th,
+.result-preview-content table th,
+.action-widget-result table th,
+.action-widget .section-content table th,
+.report-content table th {
     background: #f8f8f8;
     padding: 6px 8px;
     text-align: left;
@@ -2330,19 +2438,32 @@ body {
 }
 
 .markdown-table td,
-.message-content table td {
+.message-content table td,
+.result-preview-content table td,
+.action-widget-result table td,
+.action-widget .section-content table td,
+.report-content table td {
     padding: 6px 8px;
     border-bottom: 1px solid #f0f0f0;
     color: #333;
+    vertical-align: top;
 }
 
 .markdown-table tr:last-child td,
-.message-content table tr:last-child td {
+.message-content table tr:last-child td,
+.result-preview-content table tr:last-child td,
+.action-widget-result table tr:last-child td,
+.action-widget .section-content table tr:last-child td,
+.report-content table tr:last-child td {
     border-bottom: none;
 }
 
 .markdown-table tr:hover,
-.message-content table tr:hover {
+.message-content table tr:hover,
+.result-preview-content table tr:hover,
+.action-widget-result table tr:hover,
+.action-widget .section-content table tr:hover,
+.report-content table tr:hover {
     background: #fafafa;
 }
 

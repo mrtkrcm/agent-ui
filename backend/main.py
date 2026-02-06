@@ -8,14 +8,42 @@ import json
 import httpx
 import os
 import logging
+import asyncio
+import signal
+import sys
 from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
 
-# Configure logging
+# Thread pool for running sync generators without blocking the event loop
+# Use daemon threads so they don't block shutdown
+_executor = ThreadPoolExecutor(max_workers=10)
+
+# Flag to signal shutdown to running threads
+_shutdown_flag = False
+
+def signal_handler(signum, frame):
+    """Handle Ctrl+C by setting shutdown flag and exiting"""
+    global _shutdown_flag
+    _shutdown_flag = True
+    logger.info("Shutdown signal received, cleaning up...")
+    # Force exit after a short delay if threads don't stop
+    sys.exit(0)
+
+# Register signal handlers
+signal.signal(signal.SIGINT, signal_handler)
+signal.signal(signal.SIGTERM, signal_handler)
+
+# Configure logging to match uvicorn's format
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+    format='%(levelname)s:     %(message)s'
 )
 logger = logging.getLogger(__name__)
+
+# Silence noisy third-party loggers
+logging.getLogger("e2b").setLevel(logging.WARNING)
+logging.getLogger("e2b.api").setLevel(logging.WARNING)
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 app = FastAPI(title="Productive API")
 
@@ -366,10 +394,29 @@ async def stream_code_notebook(
         # Store for debugging
         record_api_call(tab_id, full_messages)
 
-        # Stream code execution
-        for update in stream_code_execution(client, model, full_messages, sbx, files_root=FILES_ROOT, extra_params=extra_params):
-            # Forward updates to frontend
+        # Stream code execution in a thread to avoid blocking the event loop
+        loop = asyncio.get_event_loop()
+        queue = asyncio.Queue()
+
+        def run_sync_generator():
+            try:
+                for update in stream_code_execution(client, model, full_messages, sbx, files_root=FILES_ROOT, extra_params=extra_params):
+                    loop.call_soon_threadsafe(queue.put_nowait, update)
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, None)  # Signal completion
+
+        # Start the sync generator in a thread
+        future = loop.run_in_executor(_executor, run_sync_generator)
+
+        # Yield updates as they arrive
+        while True:
+            update = await queue.get()
+            if update is None:
+                break
             yield f"data: {json.dumps(update)}\n\n"
+
+        # Wait for the thread to complete (handles exceptions)
+        await asyncio.wrap_future(future)
 
     except Exception as e:
         import traceback
@@ -398,9 +445,25 @@ async def stream_code_notebook(
 
                 yield f"data: {json.dumps({'type': 'info', 'content': 'New sandbox created. Retrying execution...'})}\n\n"
 
-                # Retry code execution with new sandbox
-                for update in stream_code_execution(client, model, full_messages, sbx, files_root=FILES_ROOT, extra_params=extra_params):
+                # Retry code execution with new sandbox (in thread)
+                retry_queue = asyncio.Queue()
+
+                def run_retry_generator():
+                    try:
+                        for update in stream_code_execution(client, model, full_messages, sbx, files_root=FILES_ROOT, extra_params=extra_params):
+                            loop.call_soon_threadsafe(retry_queue.put_nowait, update)
+                    finally:
+                        loop.call_soon_threadsafe(retry_queue.put_nowait, None)
+
+                retry_future = loop.run_in_executor(_executor, run_retry_generator)
+
+                while True:
+                    update = await retry_queue.get()
+                    if update is None:
+                        break
                     yield f"data: {json.dumps(update)}\n\n"
+
+                await asyncio.wrap_future(retry_future)
 
             except Exception as retry_error:
                 yield f"data: {json.dumps({'type': 'error', 'content': f'Failed to retry after timeout: {str(retry_error)}'})}\n\n"
@@ -465,9 +528,29 @@ async def stream_research_notebook(
         # Use max websites if provided, otherwise default to 50
         max_sites = max_websites if max_websites else 50
 
-        # Stream research
-        for update in stream_research(client, model, question, serper_key, max_websites=max_sites, system_prompt=system_prompt, sub_agent_model=analysis_model, parallel_workers=workers, sub_agent_client=sub_agent_client, extra_params=extra_params, sub_agent_extra_params=sub_agent_extra_params):
+        # Stream research in a thread to avoid blocking the event loop
+        loop = asyncio.get_event_loop()
+        queue = asyncio.Queue()
+
+        def run_sync_generator():
+            try:
+                for update in stream_research(client, model, question, serper_key, max_websites=max_sites, system_prompt=system_prompt, sub_agent_model=analysis_model, parallel_workers=workers, sub_agent_client=sub_agent_client, extra_params=extra_params, sub_agent_extra_params=sub_agent_extra_params):
+                    loop.call_soon_threadsafe(queue.put_nowait, update)
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, None)  # Signal completion
+
+        # Start the sync generator in a thread
+        future = loop.run_in_executor(_executor, run_sync_generator)
+
+        # Yield updates as they arrive
+        while True:
+            update = await queue.get()
+            if update is None:
+                break
             yield f"data: {json.dumps(update)}\n\n"
+
+        # Wait for the thread to complete (handles exceptions)
+        await asyncio.wrap_future(future)
 
     except Exception as e:
         import traceback
@@ -506,10 +589,29 @@ async def stream_command_center_notebook(
         # Store for debugging
         record_api_call(tab_id, full_messages)
 
-        # Stream command center execution
-        for update in stream_command_center(client, model, full_messages, extra_params=extra_params):
-            # Forward updates to frontend
+        # Stream command center execution in a thread to avoid blocking the event loop
+        loop = asyncio.get_event_loop()
+        queue = asyncio.Queue()
+
+        def run_sync_generator():
+            try:
+                for update in stream_command_center(client, model, full_messages, extra_params=extra_params):
+                    loop.call_soon_threadsafe(queue.put_nowait, update)
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, None)  # Signal completion
+
+        # Start the sync generator in a thread
+        future = loop.run_in_executor(_executor, run_sync_generator)
+
+        # Yield updates as they arrive
+        while True:
+            update = await queue.get()
+            if update is None:
+                break
             yield f"data: {json.dumps(update)}\n\n"
+
+        # Wait for the thread to complete (handles exceptions)
+        await asyncio.wrap_future(future)
 
     except Exception as e:
         import traceback
