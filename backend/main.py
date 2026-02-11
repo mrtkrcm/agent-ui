@@ -1419,12 +1419,18 @@ The application has a minimalist, technical aesthetic with clean lines and muted
         accent = theme.get('accent', '#1b5e20')
         bg = theme.get('bg', '#e8f5e9')
         name = theme.get('name', 'forest')
+        bg_primary = theme.get('bgPrimary', '#ffffff')
+        text_primary = theme.get('textPrimary', '#1a1a1a')
+        text_secondary = theme.get('textSecondary', '#666666')
         style_desc += f"""
 
 Current theme: {name}
 - Primary/accent color: {accent} (use for main data series, highlights)
 - Light background: {bg} (use for fills, light accents)
-- Keep chart backgrounds white (#ffffff) for readability"""
+- Chart background color: {bg_primary} (use for figure and axes facecolor)
+- Text color: {text_primary} (use for titles, labels, tick labels)
+- Secondary text color: {text_secondary} (use for gridlines, secondary labels)
+- Set fig.patch.set_facecolor('{bg_primary}') and ax.set_facecolor('{bg_primary}') for all plots"""
 
     return style_desc
 

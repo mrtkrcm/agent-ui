@@ -537,7 +537,7 @@ function updateTimelineLines() {
                     const connectorWidth = nestedLineX - returnDotRect.right;
 
                     connector.style.width = Math.max(0, connectorWidth) + 'px';
-                    connector.style.background = '#ccc';
+                    connector.style.background = 'var(--border-primary)';
                 }
             }
         }
@@ -2135,7 +2135,7 @@ async function updateActionWidgetWithResult(tabId, resultContent, figures) {
         const resultSection = document.createElement('div');
         resultSection.className = 'action-widget-result-section';
         resultSection.innerHTML = `
-            <div class="section-label" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #e0e0e0;">RESULT</div>
+            <div class="section-label" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-primary);">RESULT</div>
             <div class="section-content">${html}</div>
         `;
         body.appendChild(resultSection);
@@ -2577,7 +2577,7 @@ function renderActionWidget(data) {
     if (data.resultHtml || data.result) {
         bodyHtml += `
             <div class="action-widget-result-section">
-                <div class="section-label" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #e0e0e0;">RESULT</div>
+                <div class="section-label" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-primary);">RESULT</div>
                 <div class="section-content">${data.resultHtml || escapeHtml(data.result || '')}</div>
             </div>
         `;
@@ -3446,55 +3446,101 @@ function showSettingsStatus(message, type) {
 }
 
 // Theme colors mapping
+// Default light surface colors shared by all light themes
+const lightSurface = {
+    bgPrimary: '#ffffff',
+    bgSecondary: '#f5f5f5',
+    bgTertiary: '#fafafa',
+    bgInput: '#ffffff',
+    bgHover: '#f0f0f0',
+    bgCard: '#ffffff',
+    textPrimary: '#1a1a1a',
+    textSecondary: '#666666',
+    textMuted: '#999999',
+    borderPrimary: '#e0e0e0',
+    borderSubtle: '#f0f0f0'
+};
+
 const themeColors = {
     forest: {
-        border: '#1b5e20',
-        bg: '#e8f5e9',
-        hoverBg: '#c8e6c9',
-        accent: '#1b5e20',
-        accentRgb: '27, 94, 32'
+        border: '#1b5e20', bg: '#e8f5e9', hoverBg: '#c8e6c9',
+        accent: '#1b5e20', accentRgb: '27, 94, 32',
+        ...lightSurface
     },
     sapphire: {
-        border: '#0d47a1',
-        bg: '#e3f2fd',
-        hoverBg: '#bbdefb',
-        accent: '#0d47a1',
-        accentRgb: '13, 71, 161'
+        border: '#0d47a1', bg: '#e3f2fd', hoverBg: '#bbdefb',
+        accent: '#0d47a1', accentRgb: '13, 71, 161',
+        ...lightSurface
     },
     ocean: {
-        border: '#00796b',
-        bg: '#e0f2f1',
-        hoverBg: '#b2dfdb',
-        accent: '#004d40',
-        accentRgb: '0, 77, 64'
+        border: '#00796b', bg: '#e0f2f1', hoverBg: '#b2dfdb',
+        accent: '#004d40', accentRgb: '0, 77, 64',
+        ...lightSurface
     },
     midnight: {
-        border: '#283593',
-        bg: '#e8eaf6',
-        hoverBg: '#c5cae9',
-        accent: '#1a237e',
-        accentRgb: '26, 35, 126'
+        border: '#283593', bg: '#e8eaf6', hoverBg: '#c5cae9',
+        accent: '#1a237e', accentRgb: '26, 35, 126',
+        ...lightSurface
     },
     steel: {
-        border: '#455a64',
-        bg: '#eceff1',
-        hoverBg: '#cfd8dc',
-        accent: '#263238',
-        accentRgb: '38, 50, 56'
+        border: '#455a64', bg: '#eceff1', hoverBg: '#cfd8dc',
+        accent: '#263238', accentRgb: '38, 50, 56',
+        ...lightSurface
     },
     depths: {
-        border: '#01579b',
-        bg: '#e3f2fd',
-        hoverBg: '#bbdefb',
-        accent: '#01579b',
-        accentRgb: '1, 87, 155'
+        border: '#01579b', bg: '#e3f2fd', hoverBg: '#bbdefb',
+        accent: '#01579b', accentRgb: '1, 87, 155',
+        ...lightSurface
     },
     ember: {
-        border: '#b71c1c',
-        bg: '#fbe9e7',
-        hoverBg: '#ffccbc',
-        accent: '#b71c1c',
-        accentRgb: '183, 28, 28'
+        border: '#b71c1c', bg: '#fbe9e7', hoverBg: '#ffccbc',
+        accent: '#b71c1c', accentRgb: '183, 28, 28',
+        ...lightSurface
+    },
+    noir: {
+        border: '#888888', bg: '#1a1a1a', hoverBg: '#2a2a2a',
+        accent: '#999999', accentRgb: '153, 153, 153',
+        bgPrimary: '#111111',
+        bgSecondary: '#1a1a1a',
+        bgTertiary: '#0d0d0d',
+        bgInput: '#0d0d0d',
+        bgHover: '#2a2a2a',
+        bgCard: '#1a1a1a',
+        textPrimary: '#e0e0e0',
+        textSecondary: '#999999',
+        textMuted: '#666666',
+        borderPrimary: '#333333',
+        borderSubtle: '#222222'
+    },
+    eclipse: {
+        border: '#5c9eff', bg: '#0d1520', hoverBg: '#162030',
+        accent: '#5c9eff', accentRgb: '92, 158, 255',
+        bgPrimary: '#0b1118',
+        bgSecondary: '#111a25',
+        bgTertiary: '#080e14',
+        bgInput: '#080e14',
+        bgHover: '#1a2840',
+        bgCard: '#111a25',
+        textPrimary: '#d0d8e8',
+        textSecondary: '#7088a8',
+        textMuted: '#4a6080',
+        borderPrimary: '#1e2e45',
+        borderSubtle: '#151f30'
+    },
+    terminal: {
+        border: '#00cc00', bg: '#0a1a0a', hoverBg: '#0d260d',
+        accent: '#00cc00', accentRgb: '0, 204, 0',
+        bgPrimary: '#0a0a0a',
+        bgSecondary: '#0d1a0d',
+        bgTertiary: '#050505',
+        bgInput: '#050505',
+        bgHover: '#1a3a1a',
+        bgCard: '#0d1a0d',
+        textPrimary: '#00cc00',
+        textSecondary: '#009900',
+        textMuted: '#007700',
+        borderPrimary: '#1a3a1a',
+        borderSubtle: '#0d1a0d'
     }
 };
 
@@ -3502,12 +3548,28 @@ function applyTheme(themeName) {
     const theme = themeColors[themeName] || themeColors.forest;
     const root = document.documentElement;
 
-    // Set CSS custom properties for the theme
+    // Accent colors
     root.style.setProperty('--theme-border', theme.border);
     root.style.setProperty('--theme-bg', theme.bg);
     root.style.setProperty('--theme-hover-bg', theme.hoverBg);
     root.style.setProperty('--theme-accent', theme.accent);
     root.style.setProperty('--theme-accent-rgb', theme.accentRgb);
+
+    // Surface colors
+    root.style.setProperty('--bg-primary', theme.bgPrimary);
+    root.style.setProperty('--bg-secondary', theme.bgSecondary);
+    root.style.setProperty('--bg-tertiary', theme.bgTertiary);
+    root.style.setProperty('--bg-input', theme.bgInput);
+    root.style.setProperty('--bg-hover', theme.bgHover);
+    root.style.setProperty('--bg-card', theme.bgCard);
+    root.style.setProperty('--text-primary', theme.textPrimary);
+    root.style.setProperty('--text-secondary', theme.textSecondary);
+    root.style.setProperty('--text-muted', theme.textMuted);
+    root.style.setProperty('--border-primary', theme.borderPrimary);
+    root.style.setProperty('--border-subtle', theme.borderSubtle);
+
+    // Data attribute for any remaining theme-specific overrides
+    document.body.setAttribute('data-theme', themeName);
 }
 
 // Export settings for use in API calls
@@ -3563,7 +3625,11 @@ function getFrontendContext() {
             name: currentThemeName,
             accent: theme.accent,
             bg: theme.bg,
-            border: theme.border
+            border: theme.border,
+            bgPrimary: theme.bgPrimary,
+            bgSecondary: theme.bgSecondary,
+            textPrimary: theme.textPrimary,
+            textSecondary: theme.textSecondary
         } : null,
         open_notebooks: getOpenNotebookTypes()
     };
