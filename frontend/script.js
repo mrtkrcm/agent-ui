@@ -1691,7 +1691,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         for (const [placeholderId, figureData] of Object.entries(figurePlaceholders)) {
                             let imageHtml = '';
                             if (figureData.type === 'png' || figureData.type === 'jpeg') {
-                                imageHtml = `<img src="data:image/${figureData.type};base64,${figureData.data}" style="max-width: 100%; height: auto; border-radius: 4px; margin: 12px 0; display: block;" onclick="openImageModal(this.src)">`;
+                                imageHtml = `<img src="data:image/${figureData.type};base64,${figureData.data}" style="max-width: 400px; height: auto; border-radius: 4px; margin: 12px 0; display: block;" onclick="openImageModal(this.src)">`;
                             } else if (figureData.type === 'svg') {
                                 imageHtml = `<div style="margin: 12px 0;">${atob(figureData.data)}</div>`;
                             }
@@ -1906,8 +1906,9 @@ function createCodeCell(chatContainer, code, output, isError, isExecuting = fals
     codeCell.className = 'code-cell';
 
     let outputHtml = '';
-    if (output && !isExecuting) {
-        outputHtml = `<div class="code-cell-output${isError ? ' error' : ''}">${escapeHtml(output)}</div>`;
+    const cleanedOutput = cleanCodeOutput(output);
+    if (cleanedOutput && !isExecuting) {
+        outputHtml = `<div class="code-cell-output${isError ? ' error' : ''}">${escapeHtml(cleanedOutput)}</div>`;
     }
 
     const spinnerHtml = isExecuting ? createSpinnerHtml() : '';
@@ -2006,6 +2007,7 @@ function updateLastCodeCell(chatContainer, output, isError, images) {
             if (img.type === 'png' || img.type === 'jpeg') {
                 const imgEl = document.createElement('img');
                 imgEl.src = `data:image/${img.type};base64,${img.data}`;
+                imgEl.onclick = function() { openImageModal(this.src); };
                 imgDiv.appendChild(imgEl);
             } else if (img.type === 'svg') {
                 const svgContainer = document.createElement('div');
@@ -2018,10 +2020,11 @@ function updateLastCodeCell(chatContainer, output, isError, images) {
     }
 
     // Add text output
-    if (output) {
+    const cleanedOut = cleanCodeOutput(output);
+    if (cleanedOut) {
         const outputDiv = document.createElement('div');
         outputDiv.className = `code-cell-output${isError ? ' error' : ''}`;
-        outputDiv.textContent = output;
+        outputDiv.textContent = cleanedOut;
         lastCell.appendChild(outputDiv);
     }
 }
@@ -2120,7 +2123,7 @@ async function updateActionWidgetWithResult(tabId, resultContent, figures) {
     for (const [placeholderId, figureData] of Object.entries(figurePlaceholders)) {
         let imageHtml = '';
         if (figureData.type === 'png' || figureData.type === 'jpeg') {
-            imageHtml = `<img src="data:image/${figureData.type};base64,${figureData.data}" style="max-width: 100%; height: auto; border-radius: 4px; margin: 12px 0; display: block;" onclick="openImageModal(this.src)">`;
+            imageHtml = `<img src="data:image/${figureData.type};base64,${figureData.data}" style="max-width: 400px; height: auto; border-radius: 4px; margin: 12px 0; display: block;" onclick="openImageModal(this.src)">`;
         } else if (figureData.type === 'svg') {
             imageHtml = `<div style="margin: 12px 0;">${atob(figureData.data)}</div>`;
         }
@@ -2226,6 +2229,14 @@ function escapeHtml(text) {
     const div = document.createElement('div');
     div.textContent = text;
     return div.innerHTML;
+}
+
+function cleanCodeOutput(text) {
+    if (!text) return text;
+    return text.split('\n')
+        .filter(line => !line.match(/^\[Plot\/Image generated\]$/) && !line.match(/^\[Generated figures:.*\]$/))
+        .join('\n')
+        .trim();
 }
 
 function showRetryIndicator(chatContainer, data) {
@@ -2627,9 +2638,10 @@ function renderCodeCell(data) {
     cell.className = 'code-cell';
 
     let outputHtml = '';
-    if (data.outputHtml || data.output) {
+    const cleanedData = cleanCodeOutput(data.output);
+    if (data.outputHtml || cleanedData) {
         const errorClass = data.isError ? ' error' : '';
-        outputHtml = `<div class="code-cell-output${errorClass}">${data.outputHtml || escapeHtml(data.output)}</div>`;
+        outputHtml = `<div class="code-cell-output${errorClass}">${data.outputHtml || escapeHtml(cleanedData)}</div>`;
     }
 
     // Build images HTML
@@ -2640,7 +2652,7 @@ function renderCodeCell(data) {
             if (img.name) {
                 labelHtml = `<div class="figure-label">${escapeHtml(img.name)}</div>`;
             }
-            imagesHtml += `<div class="code-cell-image">${labelHtml}<img src="${img.src}"></div>`;
+            imagesHtml += `<div class="code-cell-image">${labelHtml}<img src="${img.src}" onclick="openImageModal(this.src)"></div>`;
         }
     }
 
