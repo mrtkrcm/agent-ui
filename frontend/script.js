@@ -3,6 +3,8 @@ let tabCounter = 1;
 let activeTabId = 0;
 let currentSession = null;  // Name of the current session
 const collapsedAgents = new Set();  // Track collapsed agent tab IDs
+let researchQueryTabIds = {};  // queryIndex -> virtual tabId for research timeline
+let showAllTurns = false;  // Toggle to show/hide individual assistant dots
 
 // Fetch random isotope name from backend
 async function generateSessionName() {
@@ -86,6 +88,8 @@ function resetLocalState() {
     Object.keys(actionWidgets).forEach(k => delete actionWidgets[k]);
     Object.keys(toolCallIds).forEach(k => delete toolCallIds[k]);
     Object.keys(taskIdToTabId).forEach(k => delete taskIdToTabId[k]);
+    researchQueryTabIds = {};
+    showAllTurns = false;
     notebookCounters = { agent: 0, code: 0, research: 0, chat: 0 };
 
     // Reset timeline data
@@ -358,7 +362,7 @@ function renderTimeline() {
 function renderNotebookTimeline(tabId, notebook, isNested = false) {
     const isActive = activeTabId === tabId;
     const isClosed = notebook.isClosed || false;
-    const typeLabels = { 'agent': 'AGENT', 'code': 'CODE', 'research': 'RESEARCH', 'chat': 'CHAT', 'command': 'TASKS' };
+    const typeLabels = { 'agent': 'AGENT', 'code': 'CODE', 'research': 'RESEARCH', 'chat': 'CHAT', 'command': 'TASKS', 'search': 'SEARCH', 'browse': 'BROWSE' };
     const typeLabel = typeLabels[notebook.type] || notebook.type.toUpperCase();
 
     let html = `<div class="tl-widget${isNested ? '' : ' compact'}${isActive ? ' active' : ''}${isClosed ? ' closed' : ''}" data-tab-id="${tabId}">`;
@@ -373,65 +377,95 @@ function renderNotebookTimeline(tabId, notebook, isNested = false) {
 
     html += `<div class="tl">`;
 
-    // Render each event
-    for (let i = 0; i < notebook.events.length; i++) {
-        const event = notebook.events[i];
+    // Group events: consecutive assistant events form a group
+    const groups = [];
+    for (const event of notebook.events) {
+        if (event.type === 'assistant') {
+            const lastGroup = groups[groups.length - 1];
+            if (lastGroup && lastGroup.type === 'assistant') {
+                lastGroup.events.push(event);
+            } else {
+                groups.push({ type: 'assistant', events: [event] });
+            }
+        } else {
+            groups.push({ type: event.type, events: [event] });
+        }
+    }
 
-        if (event.type === 'user') {
+    // Render groups
+    for (const group of groups) {
+        if (group.type === 'assistant') {
+            if (!showAllTurns && group.events.length > 1) {
+                // Collapsed: single summary dot with turn count label
+                const lastEvent = group.events[group.events.length - 1];
+                html += `
+                    <div class="tl-row turn" data-tab-id="${tabId}">
+                        <div class="tl-dot" data-tooltip="${escapeHtml(lastEvent.content)}"></div>
+                        <span class="tl-turn-count">${group.events.length} turns</span>
+                    </div>`;
+            } else {
+                // Expanded or single: render each dot individually
+                for (const event of group.events) {
+                    html += `
+                        <div class="tl-row turn" data-tab-id="${tabId}">
+                            <div class="tl-dot" data-tooltip="${escapeHtml(event.content)}"></div>
+                        </div>`;
+                }
+            }
+        } else if (group.type === 'user') {
+            const event = group.events[0];
             html += `
                 <div class="tl-row turn user" data-tab-id="${tabId}">
                     <div class="tl-dot" data-tooltip="${escapeHtml(event.content)}"></div>
                 </div>`;
-        } else if (event.type === 'assistant') {
-            html += `
-                <div class="tl-row turn" data-tab-id="${tabId}">
-                    <div class="tl-dot" data-tooltip="${escapeHtml(event.content)}"></div>
-                </div>`;
-        } else if (event.type === 'notebook' && event.childTabId !== null) {
-            const childNotebook = timelineData[event.childTabId];
-            if (childNotebook) {
-                const childTypeLabel = typeLabels[childNotebook.type] || childNotebook.type.toUpperCase();
-                const childIsGenerating = childNotebook.isGenerating;
-                const turnCount = childNotebook.events.length;
+        } else if (group.type === 'notebook') {
+            const event = group.events[0];
+            if (event.childTabId !== null) {
+                const childNotebook = timelineData[event.childTabId];
+                if (childNotebook) {
+                    const childTypeLabel = typeLabels[childNotebook.type] || childNotebook.type.toUpperCase();
+                    const childIsGenerating = childNotebook.isGenerating;
+                    const turnCount = childNotebook.events.length;
 
-                const hasEvents = childNotebook.events.length > 0;
-                const isCollapsed = collapsedAgents.has(String(event.childTabId));
-                html += `
-                    <div class="tl-row has-agent${hasEvents ? ' has-nested' : ''}" data-tab-id="${event.childTabId}">
-                        <div class="tl-dot" data-tooltip="${escapeHtml(event.content)}"></div>
-                        <div class="agent-box" data-tab-id="${event.childTabId}">
-                            <div class="agent-header">
-                                ${hasEvents ? `<div class="collapse-toggle${isCollapsed ? ' collapsed' : ''}"></div>` : ''}
-                                <span>${childTypeLabel}</span>
-                            </div>
-                            <div class="agent-body">
-                                <span class="agent-body-text">${escapeHtml(childNotebook.title)}</span>
-                                <div class="agent-status">
-                                    <span>${turnCount} turns</span>
-                                    ${childIsGenerating ? `
-                                        <div class="agent-progress"><span></span><span></span><span></span></div>
-                                    ` : `
-                                        <div class="agent-done"></div>
-                                    `}
+                    const hasEvents = childNotebook.events.length > 0;
+                    const isCollapsed = collapsedAgents.has(String(event.childTabId));
+                    html += `
+                        <div class="tl-row has-agent${hasEvents ? ' has-nested' : ''}" data-tab-id="${event.childTabId}">
+                            <div class="tl-dot" data-tooltip="${escapeHtml(event.content)}"></div>
+                            <div class="agent-box" data-tab-id="${event.childTabId}">
+                                <div class="agent-header">
+                                    ${hasEvents ? `<div class="collapse-toggle${isCollapsed ? ' collapsed' : ''}"></div>` : ''}
+                                    <span>${childTypeLabel}</span>
+                                </div>
+                                <div class="agent-body">
+                                    <span class="agent-body-text">${escapeHtml(childNotebook.title)}</span>
+                                    <div class="agent-status">
+                                        <span>${turnCount} turns</span>
+                                        ${childIsGenerating ? `
+                                            <div class="agent-progress"><span></span><span></span><span></span></div>
+                                        ` : `
+                                            <div class="agent-done"></div>
+                                        `}
+                                    </div>
                                 </div>
                             </div>
-                        </div>
-                    </div>`;
+                        </div>`;
 
-                // Render nested timeline if child has events
-                if (hasEvents) {
-                    const isComplete = !childIsGenerating;
-                    html += `
-                        <div class="tl-nested${isComplete ? ' complete' : ''}${isCollapsed ? ' collapsed' : ''}" data-child-tab-id="${event.childTabId}">
-                            ${renderNotebookTimeline(event.childTabId, childNotebook, true)}
-                        </div>`;
-                    // Return row with dot on parent line - only when subagent is complete
-                    if (isComplete) {
+                    // Render nested timeline if child has events
+                    if (hasEvents) {
+                        const isComplete = !childIsGenerating;
                         html += `
-                        <div class="tl-row tl-return">
-                            <div class="tl-dot"></div>
-                            <div class="tl-return-connector"></div>
-                        </div>`;
+                            <div class="tl-nested${isComplete ? ' complete' : ''}${isCollapsed ? ' collapsed' : ''}" data-child-tab-id="${event.childTabId}">
+                                ${renderNotebookTimeline(event.childTabId, childNotebook, true)}
+                            </div>`;
+                        // Return row with dot on parent line - only when subagent is complete
+                        if (isComplete) {
+                            html += `
+                            <div class="tl-row tl-return">
+                                <div class="tl-dot"></div>
+                                <div class="tl-return-connector"></div>
+                            </div>`;
+                        }
                     }
                 }
             }
@@ -587,36 +621,30 @@ function initializeEventListeners() {
         });
     }
 
-    // Collapse all / Expand all buttons
-    const collapseAllBtn = document.getElementById('collapseAllBtn');
-    const expandAllBtn = document.getElementById('expandAllBtn');
+    // Sidebar checkboxes
+    const expandAgentsCheckbox = document.getElementById('expandAgentsCheckbox');
+    const showTurnsCheckbox = document.getElementById('showTurnsCheckbox');
 
-    if (collapseAllBtn) {
-        collapseAllBtn.addEventListener('click', () => {
-            document.querySelectorAll('.tl-nested').forEach(nested => {
-                const childTabId = nested.dataset.childTabId;
-                if (childTabId) {
-                    collapsedAgents.add(childTabId);
-                }
-                nested.classList.add('collapsed');
-            });
-            document.querySelectorAll('.collapse-toggle').forEach(toggle => {
-                toggle.classList.add('collapsed');
-            });
-            updateTimelineLines();
+    if (expandAgentsCheckbox) {
+        expandAgentsCheckbox.addEventListener('change', () => {
+            if (expandAgentsCheckbox.checked) {
+                collapsedAgents.clear();
+            } else {
+                // Collapse all agent boxes
+                Object.entries(timelineData).forEach(([id, data]) => {
+                    if (data.parentTabId !== null) {
+                        collapsedAgents.add(String(id));
+                    }
+                });
+            }
+            renderTimeline();
         });
     }
 
-    if (expandAllBtn) {
-        expandAllBtn.addEventListener('click', () => {
-            collapsedAgents.clear();
-            document.querySelectorAll('.tl-nested').forEach(nested => {
-                nested.classList.remove('collapsed');
-            });
-            document.querySelectorAll('.collapse-toggle').forEach(toggle => {
-                toggle.classList.remove('collapsed');
-            });
-            updateTimelineLines();
+    if (showTurnsCheckbox) {
+        showTurnsCheckbox.addEventListener('change', () => {
+            showAllTurns = showTurnsCheckbox.checked;
+            renderTimeline();
         });
     }
 
@@ -1709,6 +1737,10 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         `;
                         chatContainer.appendChild(resultDiv);
                         scrollChatToBottom(chatContainer);
+                        // Add report dot to parent research timeline
+                        const figCount = data.figures ? Object.keys(data.figures).length : 0;
+                        const reportLabel = figCount > 0 ? `[report] with ${figCount} figures` : '[report]';
+                        addTimelineEvent(tabId, 'assistant', reportLabel);
 
                     } else if (data.type === 'status') {
                         // Research status update
@@ -1719,9 +1751,15 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         // Research queries generated
                         createQueriesMessage(chatContainer, data.queries, data.iteration);
                         scrollChatToBottom(chatContainer);
-                        // Add to timeline
-                        const queryPreview = data.queries?.[0] || 'search queries';
-                        addTimelineEvent(tabId, 'assistant', `[search] ${queryPreview}`);
+                        // Register each query as a virtual sub-agent in the timeline
+                        const startIdx = Object.keys(researchQueryTabIds).length;
+                        for (let qi = 0; qi < data.queries.length; qi++) {
+                            const globalIdx = startIdx + qi;
+                            const virtualId = `research-${tabId}-q${globalIdx}`;
+                            researchQueryTabIds[globalIdx] = virtualId;
+                            registerNotebookInTimeline(virtualId, 'search', data.queries[qi], tabId);
+                            setTimelineGenerating(virtualId, true);
+                        }
 
                     } else if (data.type === 'progress') {
                         // Research progress
@@ -1732,6 +1770,17 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         // Research source found - now includes query grouping
                         createSourceMessage(chatContainer, data);
                         scrollChatToBottom(chatContainer);
+                        // Add source as dot in virtual sub-agent timeline
+                        const sourceVirtualId = researchQueryTabIds[data.query_index];
+                        if (sourceVirtualId) {
+                            addTimelineEvent(sourceVirtualId, 'assistant', data.title || data.url || 'source');
+                        } else if (data.query_index === -1) {
+                            // Browse result — create a virtual browse entry if needed
+                            const browseId = `research-${tabId}-browse-${Date.now()}`;
+                            registerNotebookInTimeline(browseId, 'browse', data.url || 'webpage', tabId);
+                            addTimelineEvent(browseId, 'assistant', data.title || data.url || 'page');
+                            setTimelineGenerating(browseId, false);
+                        }
 
                     } else if (data.type === 'query_stats') {
                         // Update query statistics
@@ -1740,6 +1789,11 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                             irrelevant: data.irrelevant_count,
                             error: data.error_count
                         });
+                        // Mark search sub-agent as done
+                        const statsVirtualId = researchQueryTabIds[data.query_index];
+                        if (statsVirtualId) {
+                            setTimelineGenerating(statsVirtualId, false);
+                        }
 
                     } else if (data.type === 'assessment') {
                         // Research completeness assessment
@@ -1810,6 +1864,11 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
 
                         // Reset research state when research notebook completes
                         if (notebookType === 'research' && typeof resetResearchState === 'function') {
+                            // Mark all research virtual sub-agents as done
+                            for (const virtualId of Object.values(researchQueryTabIds)) {
+                                setTimelineGenerating(virtualId, false);
+                            }
+                            researchQueryTabIds = {};
                             resetResearchState();
                         }
 
