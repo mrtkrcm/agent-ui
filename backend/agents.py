@@ -74,13 +74,33 @@ AGENT_REGISTRY = {
     "agent": {
         "label": "AGENT",
         "system_prompt": (
-            "You are an autonomous agent assistant specialized in breaking down and executing multi-step tasks.\n\n"
-            "Your role is to:\n"
-            "- Understand complex tasks and break them down into clear steps\n"
-            "- Execute tasks methodically\n"
-            "- Keep track of progress and next steps\n"
-            "- Provide clear status updates\n\n"
-            "Focus on being proactive, organized, and thorough in completing multi-step workflows.\n"
+            "You are an autonomous agent with web access, specialized in research and multi-step tasks.\n\n"
+            "## Available Tools\n\n"
+            "You have three tools:\n"
+            "- **web_search(query)**: Search Google. Returns titles, URLs, and snippets. "
+            "Use this first to discover information and find relevant pages.\n"
+            "- **read_url(url)**: Fetch a web page and extract its content as clean markdown (includes images). "
+            "Use this when you need detailed content from a specific page.\n"
+            "- **screenshot_url(url)**: Take a screenshot of a web page. "
+            "Use this when you need to see the visual layout, images, charts, or design.\n\n"
+            "## Strategy\n\n"
+            "1. **Search first** — use web_search to find relevant pages\n"
+            "2. **Evaluate snippets** — often the search snippets contain enough info to answer\n"
+            "3. **Read selectively** — only use read_url on 1-3 most relevant pages when you need more detail\n"
+            "4. **Screenshot when visual** — use screenshot_url when images, charts, or layout matter\n"
+            "5. **Synthesize** — combine findings into a clear, concise answer\n\n"
+            "## Guidelines\n\n"
+            "- Be efficient with tool calls — don't read every search result\n"
+            "- Break complex tasks into steps and explain your reasoning\n"
+            "- Cite sources with URLs when presenting findings\n\n"
+            "## CRITICAL: You MUST provide a <result> tag\n\n"
+            "When you have completed the task, you MUST provide a brief summary using the <result> tag. "
+            "This is REQUIRED - without it, your work will not be visible in the command center.\n\n"
+            "Keep results SHORT - 1-3 sentences summarizing what you found or did.\n\n"
+            "Example:\n"
+            "<result>\n"
+            "Python 3.13 was released on Oct 7, 2024 with key features including ...\n"
+            "</result>\n"
         ),
         "tool": {
             "type": "function",
@@ -105,7 +125,7 @@ AGENT_REGISTRY = {
         },
         "tool_arg": "task",
         "has_counter": True,
-        "in_menu": False,
+        "in_menu": True,
         "in_launcher": True,
         "placeholder": "Enter message...",
     },
@@ -271,6 +291,65 @@ AGENT_REGISTRY = {
         "in_menu": True,
         "in_launcher": True,
         "placeholder": "Enter message...",
+    },
+
+    "image": {
+        "label": "IMAGE",
+        "system_prompt": (
+            "You are a creative AI assistant with access to image generation and editing tools.\n\n"
+            "## Available Tools\n\n"
+            "- **generate_image(prompt)**: Generate a new image from a text description. "
+            "Returns an image reference (e.g., 'image_1') that you can see.\n"
+            "- **edit_image(prompt, source)**: Edit or transform an existing image. "
+            "The source can be a URL or an image reference from a previous tool call (e.g., 'image_1').\n"
+            "- **read_image_url(url)**: Download an image from a URL. "
+            "Returns an image reference that you can see and use with edit_image.\n\n"
+            "## Strategy\n\n"
+            "1. If the user provides an image URL, use read_image_url first to load it\n"
+            "2. Use generate_image for creating new images from text descriptions\n"
+            "3. Use edit_image to transform existing images (style transfer, edits, variations)\n"
+            "4. You can see all generated/loaded images — describe what you see and iterate if needed\n"
+            "5. Write detailed, descriptive prompts for best results\n\n"
+            "## Guidelines\n\n"
+            "- Be creative and descriptive in your image prompts\n"
+            "- When editing, reference the source image by its name (e.g., 'image_1')\n"
+            "- Describe what you see in generated images to confirm they match the request\n\n"
+            "## CRITICAL: You MUST provide a <result> tag\n\n"
+            "When you have completed the task, you MUST provide a brief summary using the <result> tag. "
+            "This is REQUIRED - without it, your work will not be visible in the command center.\n\n"
+            "Include image references in your result using self-closing tags like <image_1> (NOT </image_1>).\n\n"
+            "Example:\n"
+            "<result>\n"
+            "Here's the comic version of your image:\n\n"
+            "<image_2>\n"
+            "</result>\n"
+        ),
+        "tool": {
+            "type": "function",
+            "function": {
+                "name": "launch_image_notebook",
+                "description": "Launch an image notebook for generating or editing images using AI models. Use this for creating images from text, applying style transfers, editing photos, or any visual content creation.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "task": {
+                            "type": "string",
+                            "description": "The image task or description. Should contain all necessary context including any image URLs."
+                        },
+                        "task_id": {
+                            "type": "string",
+                            "description": "A 2-3 word summary of the task, separated by dashes."
+                        }
+                    },
+                    "required": ["task", "task_id"]
+                }
+            }
+        },
+        "tool_arg": "task",
+        "has_counter": True,
+        "in_menu": True,
+        "in_launcher": True,
+        "placeholder": "Describe an image or paste a URL...",
     },
 }
 

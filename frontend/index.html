@@ -7,7 +7,7 @@
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism.min.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
-    <link rel="stylesheet" href="style.css?v=62">
+    <link rel="stylesheet" href="style.css?v=64">
 </head>
 <body>
     <div class="app-container">
@@ -175,6 +175,7 @@
     <div class="settings-panel" id="settingsPanel">
         <div class="settings-panel-header">
             <h3>SETTINGS</h3>
+            <span class="settings-path" id="settingsPath"></span>
             <button class="settings-panel-close" id="settingsPanelClose">×</button>
         </div>
         <div class="settings-panel-body" id="settingsPanelBody">
@@ -225,6 +226,31 @@
                         <span class="label-description">Required for web search in RESEARCH notebooks</span>
                     </label>
                     <input type="password" id="setting-serper-key" class="settings-input" placeholder="Leave empty if not using research">
+                </div>
+
+                <div class="settings-section">
+                    <label class="settings-label">
+                        <span class="label-text">HUGGINGFACE TOKEN (OPTIONAL)</span>
+                        <span class="label-description">Required for image generation in IMAGE notebooks</span>
+                    </label>
+                    <input type="password" id="setting-hf-token" class="settings-input" placeholder="Leave empty to use provider token">
+                </div>
+
+                <!-- Image Model Settings -->
+                <div class="settings-section">
+                    <label class="settings-label">
+                        <span class="label-text">IMAGE GENERATION MODEL (OPTIONAL)</span>
+                        <span class="label-description">Model for text-to-image generation in IMAGE notebooks</span>
+                    </label>
+                    <select id="setting-image-gen-model" class="settings-select"></select>
+                </div>
+
+                <div class="settings-section">
+                    <label class="settings-label">
+                        <span class="label-text">IMAGE EDIT MODEL (OPTIONAL)</span>
+                        <span class="label-description">Model for image-to-image editing in IMAGE notebooks</span>
+                    </label>
+                    <select id="setting-image-edit-model" class="settings-select"></select>
                 </div>
 
                 <!-- Research Settings -->
@@ -457,6 +483,6 @@
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
     <script src="research-ui.js?v=23"></script>
-    <script src="script.js?v=57"></script>
+    <script src="script.js?v=59"></script>
 </body>
 </html>

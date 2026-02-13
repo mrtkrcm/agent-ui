@@ -99,6 +99,28 @@ except ImportError:
     COMMAND_AVAILABLE = False
     logger.warning("Command center tool handling not available.")
 
+# For agent with web tools
+try:
+    try:
+        from .agent import stream_agent_execution
+    except ImportError:
+        from agent import stream_agent_execution
+    AGENT_AVAILABLE = True
+except ImportError:
+    AGENT_AVAILABLE = False
+    logger.warning("Agent web tools not available. Install with: pip install readability-lxml markdownify")
+
+# For image agent with HuggingFace tools
+try:
+    try:
+        from .image import stream_image_execution
+    except ImportError:
+        from image import stream_image_execution
+    IMAGE_AVAILABLE = True
+except ImportError:
+    IMAGE_AVAILABLE = False
+    logger.warning("Image agent not available. Install with: pip install huggingface_hub Pillow")
+
 # Session management for sandboxes
 SANDBOXES: Dict[str, any] = {}
 SANDBOX_TIMEOUT = 300
@@ -196,6 +218,9 @@ class ChatRequest(BaseModel):
     extra_params: Optional[Dict] = None  # Extra parameters for API calls (e.g., enable_thinking)
     e2b_key: Optional[str] = None  # E2B API key for code execution
     serper_key: Optional[str] = None  # Serper API key for research
+    hf_token: Optional[str] = None  # HuggingFace token for image generation
+    image_gen_model: Optional[str] = None  # HuggingFace model for text-to-image
+    image_edit_model: Optional[str] = None  # HuggingFace model for image-to-image
     research_sub_agent_model: Optional[str] = None  # Model for research sub-tasks
     research_sub_agent_endpoint: Optional[str] = None  # Endpoint for research sub-agent (may differ from main)
     research_sub_agent_token: Optional[str] = None  # Token for research sub-agent endpoint
@@ -489,6 +514,113 @@ async def stream_command_center_notebook(
         yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
 
 
+async def stream_agent_notebook(
+    messages: List[dict],
+    endpoint: str,
+    token: Optional[str],
+    model: str,
+    serper_key: str,
+    tab_id: str = "default",
+    extra_params: Optional[Dict] = None
+):
+    """Handle agent notebook with web tools (search, read, screenshot)"""
+
+    if not AGENT_AVAILABLE:
+        async for chunk in stream_chat_response(messages, endpoint, token, model, "agent", tab_id, extra_params):
+            yield chunk
+        return
+
+    try:
+        client = OpenAI(base_url=endpoint, api_key=token)
+
+        system_prompt = get_system_prompt("agent")
+        full_messages = [{"role": "system", "content": system_prompt}] + messages
+
+        record_api_call(tab_id, full_messages)
+
+        loop = asyncio.get_event_loop()
+        queue = asyncio.Queue()
+
+        def run_sync_generator():
+            try:
+                for update in stream_agent_execution(client, model, full_messages, serper_key, extra_params=extra_params):
+                    loop.call_soon_threadsafe(queue.put_nowait, update)
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, None)
+
+        future = loop.run_in_executor(_executor, run_sync_generator)
+
+        while True:
+            update = await queue.get()
+            if update is None:
+                break
+            yield f"data: {json.dumps(update)}\n\n"
+
+        await asyncio.wrap_future(future)
+
+    except Exception as e:
+        import traceback
+        error_message = f"Agent error: {str(e)}\n{traceback.format_exc()}"
+        logger.error(error_message)
+        yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
+
+
+async def stream_image_notebook(
+    messages: List[dict],
+    endpoint: str,
+    token: Optional[str],
+    model: str,
+    hf_token: str,
+    image_gen_model: Optional[str] = None,
+    image_edit_model: Optional[str] = None,
+    tab_id: str = "default",
+    extra_params: Optional[Dict] = None
+):
+    """Handle image notebook with HuggingFace image generation tools"""
+
+    if not IMAGE_AVAILABLE:
+        yield f"data: {json.dumps({'type': 'error', 'content': 'Image agent not available. Install with: pip install huggingface_hub Pillow'})}\n\n"
+        return
+
+    if not hf_token:
+        yield f"data: {json.dumps({'type': 'error', 'content': 'HuggingFace token required for image generation. Please configure in settings or set HF_TOKEN environment variable.'})}\n\n"
+        return
+
+    try:
+        client = OpenAI(base_url=endpoint, api_key=token)
+
+        system_prompt = get_system_prompt("image")
+        full_messages = [{"role": "system", "content": system_prompt}] + messages
+
+        record_api_call(tab_id, full_messages)
+
+        loop = asyncio.get_event_loop()
+        queue = asyncio.Queue()
+
+        def run_sync_generator():
+            try:
+                for update in stream_image_execution(client, model, full_messages, hf_token, image_gen_model=image_gen_model, image_edit_model=image_edit_model, extra_params=extra_params):
+                    loop.call_soon_threadsafe(queue.put_nowait, update)
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, None)
+
+        future = loop.run_in_executor(_executor, run_sync_generator)
+
+        while True:
+            update = await queue.get()
+            if update is None:
+                break
+            yield f"data: {json.dumps(update)}\n\n"
+
+        await asyncio.wrap_future(future)
+
+    except Exception as e:
+        import traceback
+        error_message = f"Image agent error: {str(e)}\n{traceback.format_exc()}"
+        logger.error(error_message)
+        yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
+
+
 async def stream_chat_response(
     messages: List[dict],
     endpoint: str,
@@ -682,7 +814,11 @@ async def chat_stream(request: ChatRequest):
     # Apply environment variable fallbacks for API keys
     e2b_key = get_env_fallback(request.e2b_key, "E2B_API_KEY")
     serper_key = get_env_fallback(request.serper_key, "SERPER_API_KEY")
+    hf_token = get_env_fallback(request.hf_token, "HF_TOKEN")
     token = get_env_fallback(request.token, "LLM_API_KEY")
+    # For image generation: fall back to the LLM provider token (often the same HF token)
+    if not hf_token:
+        hf_token = token
 
     # Route to code execution handler for code notebooks
     if request.notebook_type == "code":
@@ -730,6 +866,48 @@ async def chat_stream(request: ChatRequest):
                 sub_agent_token,
                 request.extra_params,
                 request.research_sub_agent_extra_params
+            ),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            }
+        )
+
+    # Route to image handler with HuggingFace tools
+    if request.notebook_type == "image":
+        return StreamingResponse(
+            stream_image_notebook(
+                messages,
+                request.endpoint,
+                token,
+                request.model or "gpt-4",
+                hf_token or "",
+                request.image_gen_model,
+                request.image_edit_model,
+                tab_id,
+                request.extra_params
+            ),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            }
+        )
+
+    # Route to agent handler with web tools
+    if request.notebook_type == "agent":
+        return StreamingResponse(
+            stream_agent_notebook(
+                messages,
+                request.endpoint,
+                token,
+                request.model or "gpt-4",
+                serper_key or "",
+                tab_id,
+                request.extra_params
             ),
             media_type="text/event-stream",
             headers={
@@ -932,6 +1110,7 @@ async def get_settings():
         if os.path.exists(SETTINGS_FILE):
             with open(SETTINGS_FILE, "r") as f:
                 settings = json.load(f)
+            settings["_settingsPath"] = SETTINGS_FILE
             return settings
         else:
             # Return default settings if file doesn't exist

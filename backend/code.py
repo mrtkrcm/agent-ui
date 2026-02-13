@@ -8,77 +8,11 @@ import re
 from typing import List, Dict, Optional
 from e2b_code_interpreter import Sandbox
 
+from tools import execute_code, upload_files, download_files
+
 logger = logging.getLogger(__name__)
 
-
-TOOLS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "execute_code",
-            "description": "Execute Python code in a stateful environment. Variables and imports persist between executions.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "code": {
-                        "type": "string",
-                        "description": "The Python code to execute."
-                    }
-                },
-                "required": ["code"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "upload_files",
-            "description": "Upload files from the local workspace to the code execution environment for analysis. Files will be available at /home/user/<filename>. Use this to load data files, scripts, or any files you need to analyze.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "paths": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "description": "List of file paths relative to the workspace root (e.g., ['data/sales.csv', 'config.json'])"
-                    }
-                },
-                "required": ["paths"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "download_files",
-            "description": "Download files from the code execution environment to the local workspace. Use this to save generated files, processed data, or any output files you want to keep.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "files": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "sandbox_path": {
-                                    "type": "string",
-                                    "description": "Path in the sandbox (e.g., '/home/user/output.csv')"
-                                },
-                                "local_path": {
-                                    "type": "string",
-                                    "description": "Destination path relative to workspace (e.g., 'results/output.csv')"
-                                }
-                            },
-                            "required": ["sandbox_path", "local_path"]
-                        },
-                        "description": "List of files to download with their sandbox and local paths"
-                    }
-                },
-                "required": ["files"]
-            }
-        }
-    }
-]
+TOOLS = [execute_code, upload_files, download_files]
 
 MAX_TURNS = 40
 MAX_RETRIES = 3  # Maximum retries for LLM calls

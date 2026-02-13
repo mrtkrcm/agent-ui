@@ -4,10 +4,11 @@
 // ============================================================
 const AGENT_REGISTRY = {
     command:  { label: 'TASKS',     hasCounter: false, inMenu: false, inLauncher: false, placeholder: 'Enter message...' },
-    agent:    { label: 'AGENT',     hasCounter: true,  inMenu: false, inLauncher: true,  placeholder: 'Enter message...' },
+    agent:    { label: 'AGENT',     hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
     code:     { label: 'CODE',      hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
     research: { label: 'RESEARCH',  hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
     chat:     { label: 'CHAT',      hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
+    image:    { label: 'IMAGE',     hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Describe an image or paste a URL...' },
 };
 // Virtual types used only in timeline rendering (not real agents)
 const VIRTUAL_TYPE_LABELS = { search: 'SEARCH', browse: 'BROWSE' };
@@ -57,6 +58,10 @@ let settings = {
     // Service API keys
     e2bKey: '',
     serperKey: '',
+    hfToken: '',
+    // Image model selections (model IDs from the models list)
+    imageGenModel: '',
+    imageEditModel: '',
     // Research settings
     researchSubAgentModel: '',
     researchParallelWorkers: null,
@@ -1562,22 +1567,32 @@ function getConversationHistory(chatContainer) {
             // Check if this message has a tool call
             const toolCallData = msg.getAttribute('data-tool-call');
             if (toolCallData) {
-                // This is a tool call message - add it in the proper format
-                // Include content if the message also has thinking text
                 const toolCall = JSON.parse(toolCallData);
+                let funcName, funcArgs;
+
+                if (toolCall.function_name) {
+                    // Agent-style tool call (web_search, read_url, etc.)
+                    funcName = toolCall.function_name;
+                    funcArgs = toolCall.arguments;
+                } else {
+                    // Command center-style tool call (launch_*_notebook)
+                    funcName = `launch_${toolCall.notebook_type}_notebook`;
+                    funcArgs = JSON.stringify({
+                        task: toolCall.message,
+                        topic: toolCall.message,
+                        message: toolCall.message
+                    });
+                }
+
                 messages.push({
                     role: 'assistant',
-                    content: content || '',  // Preserve thinking content if present
+                    content: toolCall.thinking || content || '',
                     tool_calls: [{
                         id: toolCall.tool_call_id || 'tool_' + Date.now(),
                         type: 'function',
                         function: {
-                            name: `launch_${toolCall.notebook_type}_notebook`,
-                            arguments: JSON.stringify({
-                                task: toolCall.message,
-                                topic: toolCall.message,
-                                message: toolCall.message
-                            })
+                            name: funcName,
+                            arguments: funcArgs
                         }
                     }]
                 });
@@ -1637,6 +1652,14 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
         }
     }
 
+    // Resolve image model selections to HF model ID strings
+    const imageGenModelId = currentSettings.imageGenModel
+        ? currentSettings.models?.[currentSettings.imageGenModel]?.modelId || null
+        : null;
+    const imageEditModelId = currentSettings.imageEditModel
+        ? currentSettings.models?.[currentSettings.imageEditModel]?.modelId || null
+        : null;
+
     try {
         const response = await fetch(`${backendEndpoint}/chat/stream`, {
             method: 'POST',
@@ -1651,6 +1674,9 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                 extra_params: modelConfig.extraParams || null,
                 e2b_key: currentSettings.e2bKey || null,
                 serper_key: currentSettings.serperKey || null,
+                hf_token: currentSettings.hfToken || null,
+                image_gen_model: imageGenModelId,
+                image_edit_model: imageEditModelId,
                 research_sub_agent_model: researchSubAgentConfig?.model || null,
                 research_sub_agent_endpoint: researchSubAgentConfig?.endpoint || null,
                 research_sub_agent_token: researchSubAgentConfig?.token || null,
@@ -1737,7 +1763,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
 
                     } else if (data.type === 'result') {
                         // Notebook result - update command center widget
-                        updateActionWidgetWithResult(tabId, data.content, data.figures);
+                        updateActionWidgetWithResult(tabId, data.content, data.figures, data.images);
 
                     } else if (data.type === 'result_preview') {
                         // Show result preview
@@ -1758,6 +1784,19 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
 
                                 // Then replace remaining self-closing tags or orphaned closing tags
                                 const singleTag = new RegExp(`</?${figureName}>`, 'gi');
+                                previewContent = previewContent.replace(singleTag, `\n\n${placeholderId}\n\n`);
+                            }
+                        }
+
+                        // Handle <image_N> references from image agent
+                        if (data.images) {
+                            for (const [imageName, imageBase64] of Object.entries(data.images)) {
+                                const placeholderId = `%%%IMAGE_${imageName}%%%`;
+                                figurePlaceholders[placeholderId] = { type: 'png', data: imageBase64, isGenerated: true };
+
+                                const pairedTag = new RegExp(`<${imageName}></${imageName}>`, 'gi');
+                                previewContent = previewContent.replace(pairedTag, `\n\n${placeholderId}\n\n`);
+                                const singleTag = new RegExp(`</?${imageName}>`, 'gi');
                                 previewContent = previewContent.replace(singleTag, `\n\n${placeholderId}\n\n`);
                             }
                         }
@@ -1856,6 +1895,108 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         scrollChatToBottom(chatContainer);
                         // Add to timeline
                         addTimelineEvent(tabId, 'assistant', `[report] ${data.sources_count || 0} sources, ${data.websites_visited || 0} sites`);
+
+                    } else if (data.type === 'tool_start') {
+                        // Agent tool execution starting — create a tool-cell box (like code cells)
+                        currentMessageEl = null;
+                        fullResponse = '';
+
+                        const toolLabels = {
+                            'web_search': 'SEARCH',
+                            'read_url': 'READ',
+                            'screenshot_url': 'SCREENSHOT',
+                            'generate_image': 'GENERATE',
+                            'edit_image': 'EDIT',
+                            'read_image_url': 'LOAD IMAGE'
+                        };
+                        const toolDescriptions = {
+                            'web_search': data.args?.query || '',
+                            'read_url': data.args?.url || '',
+                            'screenshot_url': data.args?.url || '',
+                            'generate_image': data.args?.prompt || '',
+                            'edit_image': `${data.args?.prompt || ''} (from ${data.args?.source || ''})`,
+                            'read_image_url': data.args?.url || ''
+                        };
+                        const label = toolLabels[data.tool] || data.tool.toUpperCase();
+                        const description = toolDescriptions[data.tool] || '';
+
+                        // Store tool call in DOM for history reconstruction
+                        const toolCallMsg = document.createElement('div');
+                        toolCallMsg.className = 'message assistant';
+                        toolCallMsg.style.display = 'none';
+                        toolCallMsg.setAttribute('data-tool-call', JSON.stringify({
+                            tool_call_id: data.tool_call_id,
+                            function_name: data.tool,
+                            arguments: data.arguments,
+                            thinking: data.thinking || ''
+                        }));
+                        chatContainer.appendChild(toolCallMsg);
+
+                        // Create tool-cell box (similar to code-cell)
+                        const toolCell = document.createElement('div');
+                        toolCell.className = 'tool-cell';
+                        toolCell.setAttribute('data-tool-name', data.tool);
+                        toolCell.innerHTML = `
+                            <div class="tool-cell-label"><span>${label}</span>${createSpinnerHtml()}</div>
+                            <div class="tool-cell-input">${escapeHtml(description)}</div>
+                        `;
+                        chatContainer.appendChild(toolCell);
+                        scrollChatToBottom(chatContainer);
+                        addTimelineEvent(tabId, 'assistant', `[${data.tool}] ${description}`);
+
+                    } else if (data.type === 'tool_result') {
+                        // Agent tool result — populate the last tool-cell with output
+                        const lastToolCell = chatContainer.querySelector('.tool-cell:last-of-type');
+
+                        // Remove spinner
+                        if (lastToolCell) {
+                            const spinner = lastToolCell.querySelector('.tool-spinner');
+                            if (spinner) spinner.remove();
+                        }
+
+                        // Store tool response in DOM for history reconstruction
+                        const toolResponseMsg = document.createElement('div');
+                        toolResponseMsg.className = 'message tool';
+                        toolResponseMsg.style.display = 'none';
+                        toolResponseMsg.setAttribute('data-tool-response', JSON.stringify({
+                            tool_call_id: data.tool_call_id,
+                            content: data.response || ''
+                        }));
+                        chatContainer.appendChild(toolResponseMsg);
+
+                        // Build output HTML based on tool type
+                        let outputHtml = '';
+
+                        if (data.tool === 'web_search' && data.result?.results) {
+                            try {
+                                const results = typeof data.result.results === 'string' ? JSON.parse(data.result.results) : data.result.results;
+                                if (Array.isArray(results)) {
+                                    outputHtml = '<div class="search-results-content">' +
+                                        results.map(r =>
+                                            `<div class="search-result-item"><a href="${escapeHtml(r.url)}" target="_blank">${escapeHtml(r.title)}</a><span class="search-snippet">${escapeHtml(r.snippet)}</span></div>`
+                                        ).join('') + '</div>';
+                                }
+                            } catch(e) { /* ignore parse errors */ }
+                        } else if (data.tool === 'read_url') {
+                            const len = data.result?.length || 0;
+                            outputHtml = `<div class="tool-cell-read-summary">${len > 0 ? `Extracted ${(len / 1000).toFixed(1)}k chars` : 'No content extracted'}</div>`;
+                        } else if (data.tool === 'screenshot_url' && data.image) {
+                            outputHtml = `<img src="data:image/png;base64,${data.image}" alt="Screenshot" class="screenshot-img" />`;
+                        } else if ((data.tool === 'generate_image' || data.tool === 'edit_image' || data.tool === 'read_image_url') && data.image) {
+                            const imgName = data.image_name || 'image';
+                            outputHtml = `<img src="data:image/png;base64,${data.image}" alt="${escapeHtml(imgName)}" class="generated-img" />`;
+                        } else if ((data.tool === 'generate_image' || data.tool === 'edit_image' || data.tool === 'read_image_url') && !data.image) {
+                            outputHtml = `<div class="tool-cell-read-summary">Failed to process image</div>`;
+                        }
+
+                        if (outputHtml && lastToolCell) {
+                            const outputEl = document.createElement('div');
+                            outputEl.className = 'tool-cell-output';
+                            outputEl.innerHTML = outputHtml;
+                            lastToolCell.appendChild(outputEl);
+                        }
+
+                        scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'content') {
                         // Regular streaming content (non-code notebooks)
@@ -2191,7 +2332,7 @@ function showActionWidget(chatContainer, action, message, targetTabId, taskId = 
     actionWidgets[targetTabId] = widget;
 }
 
-async function updateActionWidgetWithResult(tabId, resultContent, figures) {
+async function updateActionWidgetWithResult(tabId, resultContent, figures, images) {
     const widget = actionWidgets[tabId];
     if (!widget) return;
 
@@ -2225,6 +2366,19 @@ async function updateActionWidgetWithResult(tabId, resultContent, figures) {
         }
     }
 
+    // Handle <image_N> references from image agent
+    if (images) {
+        for (const [imageName, imageBase64] of Object.entries(images)) {
+            const placeholderId = `%%%IMAGE_${imageName}%%%`;
+            figurePlaceholders[placeholderId] = { type: 'png', data: imageBase64 };
+
+            const pairedTag = new RegExp(`<${imageName}></${imageName}>`, 'gi');
+            processedContent = processedContent.replace(pairedTag, `\n\n${placeholderId}\n\n`);
+            const singleTag = new RegExp(`</?${imageName}>`, 'gi');
+            processedContent = processedContent.replace(singleTag, `\n\n${placeholderId}\n\n`);
+        }
+    }
+
     // Process markdown
     let html = parseMarkdown(processedContent);
 
@@ -2253,9 +2407,26 @@ async function updateActionWidgetWithResult(tabId, resultContent, figures) {
         body.appendChild(resultSection);
     }
 
-    // Send result back to backend to update conversation history (non-blocking)
+    // Update the tool response DOM element so getConversationHistory picks up actual results
     const toolCallId = toolCallIds[tabId];
     if (toolCallId) {
+        // Find the hidden tool response element with this tool_call_id in the command center
+        const commandContainer = document.getElementById('messages-command');
+        if (commandContainer) {
+            const toolMsgs = commandContainer.querySelectorAll('.message.tool[data-tool-response]');
+            for (const toolMsg of toolMsgs) {
+                try {
+                    const data = JSON.parse(toolMsg.getAttribute('data-tool-response'));
+                    if (data.tool_call_id === toolCallId) {
+                        data.content = resultContent;
+                        toolMsg.setAttribute('data-tool-response', JSON.stringify(data));
+                        break;
+                    }
+                } catch (e) { /* ignore parse errors */ }
+            }
+        }
+
+        // Also send to backend (non-blocking)
         fetch('/api/conversation/add-tool-response', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -3055,6 +3226,9 @@ function migrateSettings(oldSettings) {
         },
         e2bKey: oldSettings.e2bKey || '',
         serperKey: oldSettings.serperKey || '',
+        hfToken: oldSettings.hfToken || '',
+        imageGenModel: oldSettings.imageGenModel || '',
+        imageEditModel: oldSettings.imageEditModel || '',
         researchSubAgentModel: oldSettings.researchSubAgentModel || '',
         researchParallelWorkers: oldSettings.researchParallelWorkers || null,
         researchMaxWebsites: oldSettings.researchMaxWebsites || null,
@@ -3234,7 +3408,9 @@ function populateModelDropdowns() {
     // Build dropdown IDs from registry + special dropdowns
     const dropdownIds = [
         ...Object.keys(AGENT_REGISTRY).map(t => `setting-notebook-${t}`),
-        'setting-research-sub-agent-model'
+        'setting-research-sub-agent-model',
+        'setting-image-gen-model',
+        'setting-image-edit-model'
     ];
 
     dropdownIds.forEach(dropdownId => {
@@ -3267,6 +3443,10 @@ function populateModelDropdowns() {
     }
     const subAgentDropdown = document.getElementById('setting-research-sub-agent-model');
     if (subAgentDropdown) subAgentDropdown.value = settings.researchSubAgentModel || '';
+    const imageGenDropdown = document.getElementById('setting-image-gen-model');
+    if (imageGenDropdown) imageGenDropdown.value = settings.imageGenModel || '';
+    const imageEditDropdown = document.getElementById('setting-image-edit-model');
+    if (imageEditDropdown) imageEditDropdown.value = settings.imageEditModel || '';
 }
 
 // Show add/edit provider dialog
@@ -3433,6 +3613,10 @@ function deleteModel(modelId) {
 }
 
 function openSettings() {
+    // Show settings file path
+    const pathEl = document.getElementById('settingsPath');
+    if (pathEl) pathEl.textContent = settings._settingsPath || '';
+
     // Render providers and models lists
     renderProvidersList();
     renderModelsList();
@@ -3441,6 +3625,7 @@ function openSettings() {
     // Populate service keys
     document.getElementById('setting-e2b-key').value = settings.e2bKey || '';
     document.getElementById('setting-serper-key').value = settings.serperKey || '';
+    document.getElementById('setting-hf-token').value = settings.hfToken || '';
 
     // Populate research settings
     document.getElementById('setting-research-parallel-workers').value = settings.researchParallelWorkers || '';
@@ -3478,6 +3663,9 @@ async function saveSettings() {
     // Get other settings
     const e2bKey = document.getElementById('setting-e2b-key').value.trim();
     const serperKey = document.getElementById('setting-serper-key').value.trim();
+    const hfToken = document.getElementById('setting-hf-token').value.trim();
+    const imageGenModel = document.getElementById('setting-image-gen-model')?.value || '';
+    const imageEditModel = document.getElementById('setting-image-edit-model')?.value || '';
     const researchParallelWorkers = document.getElementById('setting-research-parallel-workers').value.trim();
     const researchMaxWebsites = document.getElementById('setting-research-max-websites').value.trim();
     const themeColor = document.getElementById('setting-theme-color').value || 'forest';
@@ -3497,6 +3685,9 @@ async function saveSettings() {
     settings.notebooks = notebookModels;
     settings.e2bKey = e2bKey;
     settings.serperKey = serperKey;
+    settings.hfToken = hfToken;
+    settings.imageGenModel = imageGenModel;
+    settings.imageEditModel = imageEditModel;
     settings.researchSubAgentModel = researchSubAgentModel;
     settings.researchParallelWorkers = researchParallelWorkers ? parseInt(researchParallelWorkers) : null;
     settings.researchMaxWebsites = researchMaxWebsites ? parseInt(researchMaxWebsites) : null;
