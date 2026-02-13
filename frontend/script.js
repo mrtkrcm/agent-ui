@@ -1,3 +1,34 @@
+// ============================================================
+// Agent Type Registry — single source of truth for the frontend
+// To add a new agent type, add an entry here and in backend/agents.py
+// ============================================================
+const AGENT_REGISTRY = {
+    command:  { label: 'TASKS',     hasCounter: false, inMenu: false, inLauncher: false, placeholder: 'Enter message...' },
+    agent:    { label: 'AGENT',     hasCounter: true,  inMenu: false, inLauncher: true,  placeholder: 'Enter message...' },
+    code:     { label: 'CODE',      hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
+    research: { label: 'RESEARCH',  hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
+    chat:     { label: 'CHAT',      hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
+};
+// Virtual types used only in timeline rendering (not real agents)
+const VIRTUAL_TYPE_LABELS = { search: 'SEARCH', browse: 'BROWSE' };
+
+// Derived helpers from registry
+function getTypeLabel(type) {
+    if (AGENT_REGISTRY[type]) return AGENT_REGISTRY[type].label;
+    if (VIRTUAL_TYPE_LABELS[type]) return VIRTUAL_TYPE_LABELS[type];
+    return type.toUpperCase();
+}
+function getPlaceholder(type) {
+    return AGENT_REGISTRY[type]?.placeholder || 'Enter message...';
+}
+function getDefaultCounters() {
+    const counters = {};
+    for (const [key, agent] of Object.entries(AGENT_REGISTRY)) {
+        if (agent.hasCounter) counters[key] = 0;
+    }
+    return counters;
+}
+
 // State management
 let tabCounter = 1;
 let activeTabId = 0;
@@ -22,13 +53,7 @@ let settings = {
     // New provider/model structure
     providers: {},  // providerId -> {name, endpoint, token}
     models: {},     // modelId -> {name, providerId, modelId (API model string)}
-    notebooks: {    // notebook type -> modelId
-        command: '',
-        agent: '',
-        code: '',
-        research: '',
-        chat: ''
-    },
+    notebooks: Object.fromEntries(Object.keys(AGENT_REGISTRY).map(k => [k, ''])),
     // Service API keys
     e2bKey: '',
     serperKey: '',
@@ -51,21 +76,8 @@ const toolCallIds = {};
 // Track notebooks by task_id for reuse (maps task_id -> tabId)
 const taskIdToTabId = {};
 
-// Track notebook counters for each type
-let notebookCounters = {
-    'agent': 0,
-    'code': 0,
-    'research': 0,
-    'chat': 0
-};
-
-const notebookTitles = {
-    'command-center': 'Task Center',
-    'agent': 'AGENT',
-    'code': 'CODE',
-    'research': 'RESEARCH',
-    'chat': 'CHAT'
-};
+// Track notebook counters for each type (derived from registry)
+let notebookCounters = getDefaultCounters();
 
 // Debounce timer for workspace saving
 let saveWorkspaceTimer = null;
@@ -90,7 +102,7 @@ function resetLocalState() {
     Object.keys(taskIdToTabId).forEach(k => delete taskIdToTabId[k]);
     researchQueryTabIds = {};
     showAllTurns = false;
-    notebookCounters = { agent: 0, code: 0, research: 0, chat: 0 };
+    notebookCounters = getDefaultCounters();
 
     // Reset timeline data
     Object.keys(timelineData).forEach(k => delete timelineData[k]);
@@ -362,8 +374,7 @@ function renderTimeline() {
 function renderNotebookTimeline(tabId, notebook, isNested = false) {
     const isActive = activeTabId === tabId;
     const isClosed = notebook.isClosed || false;
-    const typeLabels = { 'agent': 'AGENT', 'code': 'CODE', 'research': 'RESEARCH', 'chat': 'CHAT', 'command': 'TASKS', 'search': 'SEARCH', 'browse': 'BROWSE' };
-    const typeLabel = typeLabels[notebook.type] || notebook.type.toUpperCase();
+    const typeLabel = getTypeLabel(notebook.type);
 
     let html = `<div class="tl-widget${isNested ? '' : ' compact'}${isActive ? ' active' : ''}${isClosed ? ' closed' : ''}" data-tab-id="${tabId}">`;
 
@@ -423,7 +434,7 @@ function renderNotebookTimeline(tabId, notebook, isNested = false) {
             if (event.childTabId !== null) {
                 const childNotebook = timelineData[event.childTabId];
                 if (childNotebook) {
-                    const childTypeLabel = typeLabels[childNotebook.type] || childNotebook.type.toUpperCase();
+                    const childTypeLabel = getTypeLabel(childNotebook.type);
                     const childIsGenerating = childNotebook.isGenerating;
                     const turnCount = childNotebook.events.length;
 
@@ -590,7 +601,60 @@ document.addEventListener('DOMContentLoaded', async () => {
     showSessionSelector(sessionsData.sessions);
 });
 
+// ============================================================
+// Dynamic HTML generation from AGENT_REGISTRY
+// ============================================================
+
+function renderNewTabMenu() {
+    const menu = document.getElementById('newTabMenu');
+    if (!menu) return;
+    menu.innerHTML = '';
+    for (const [key, agent] of Object.entries(AGENT_REGISTRY)) {
+        if (!agent.inMenu) continue;
+        const item = document.createElement('div');
+        item.className = 'menu-item';
+        item.dataset.type = key;
+        item.textContent = agent.label;
+        menu.appendChild(item);
+    }
+}
+
+function renderLauncherButtons() {
+    const container = document.getElementById('launcherButtons');
+    if (!container) return;
+    // Insert before the debug button (keep it at the end)
+    const debugBtn = container.querySelector('#debugBtn');
+    for (const [key, agent] of Object.entries(AGENT_REGISTRY)) {
+        if (!agent.inLauncher) continue;
+        const btn = document.createElement('button');
+        btn.className = 'launcher-btn';
+        btn.dataset.type = key;
+        btn.textContent = agent.label;
+        container.insertBefore(btn, debugBtn);
+    }
+}
+
+function renderNotebookModelSelectors() {
+    const grid = document.getElementById('notebookModelsGrid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    for (const [key, agent] of Object.entries(AGENT_REGISTRY)) {
+        const label = document.createElement('label');
+        label.textContent = `${agent.label}:`;
+        const select = document.createElement('select');
+        select.id = `setting-notebook-${key}`;
+        select.className = 'settings-select';
+        grid.appendChild(label);
+        grid.appendChild(select);
+    }
+}
+
 function initializeEventListeners() {
+    // Generate dynamic UI elements from registry
+    renderLauncherButtons();
+    renderNewTabMenu();
+    renderNotebookModelSelectors();
+
     // Launcher buttons in command center
     document.querySelectorAll('.launcher-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
@@ -1123,7 +1187,7 @@ function createNotebookTab(type, initialMessage = null, autoSwitch = true, taskI
         notebookCounters[type]++;
         title = `New ${type} task`;
     } else {
-        title = notebookTitles[type];
+        title = getTypeLabel(type);
     }
 
     // Register in timeline
@@ -1205,20 +1269,6 @@ function createNotebookContent(type, tabId, title = null) {
         return document.querySelector('[data-content-id="0"]').innerHTML;
     }
 
-    const placeholders = {
-        'agent': 'Enter message...',
-        'code': 'Enter message...',
-        'research': 'Enter message...',
-        'chat': 'Enter message...'
-    };
-
-    const typeLabels = {
-        'agent': 'AGENT',
-        'code': 'CODE',
-        'research': 'RESEARCH',
-        'chat': 'CHAT'
-    };
-
     // Use unique ID combining type and tabId to ensure unique container IDs
     const uniqueId = `${type}-${tabId}`;
 
@@ -1229,7 +1279,7 @@ function createNotebookContent(type, tabId, title = null) {
         <div class="notebook-interface">
             <div class="notebook-header">
                 <div>
-                    <div class="notebook-type">${typeLabels[type]}</div>
+                    <div class="notebook-type">${getTypeLabel(type)}</div>
                     <h2>${escapeHtml(displayTitle)}</h2>
                 </div>
             </div>
@@ -1239,7 +1289,7 @@ function createNotebookContent(type, tabId, title = null) {
             </div>
             <div class="input-area">
                 <div class="input-container">
-                    <textarea placeholder="${placeholders[type]}" id="input-${uniqueId}" rows="1"></textarea>
+                    <textarea placeholder="${getPlaceholder(type)}" id="input-${uniqueId}" rows="1"></textarea>
                     <button>SEND</button>
                 </div>
             </div>
@@ -2435,12 +2485,7 @@ async function loadWorkspace() {
 function restoreWorkspace(workspace) {
     // Restore counters
     tabCounter = workspace.tabCounter || 1;
-    notebookCounters = workspace.notebookCounters || {
-        'agent': 0,
-        'code': 0,
-        'research': 0,
-        'chat': 0
-    };
+    notebookCounters = workspace.notebookCounters || getDefaultCounters();
 
     // Restore timeline data before tabs so renderTimeline works
     if (workspace.timelineData) {
@@ -2477,7 +2522,7 @@ function restoreTab(tabData) {
     tab.className = 'tab';
     tab.dataset.tabId = tabData.id;
     tab.innerHTML = `
-        <span class="tab-title">${tabData.title || notebookTitles[tabData.type] || 'TAB'}</span>
+        <span class="tab-title">${tabData.title || getTypeLabel(tabData.type) || 'TAB'}</span>
         <span class="tab-status" style="display: none;"><span></span><span></span><span></span></span>
         <span class="tab-close">×</span>
     `;
@@ -2816,7 +2861,7 @@ function serializeTab(tabId, type) {
     const tabData = {
         id: tabId,
         type: type,
-        title: tabEl?.querySelector('.tab-title')?.textContent || notebookTitles[type] || 'TAB',
+        title: tabEl?.querySelector('.tab-title')?.textContent || getTypeLabel(type) || 'TAB',
         messages: []
     };
 
@@ -3045,7 +3090,7 @@ function migrateSettings(oldSettings) {
 
         // Migrate notebook-specific models if they existed
         const oldModels = oldSettings.models || {};
-        const notebookTypes = ['agent', 'code', 'research', 'chat'];
+        const notebookTypes = Object.keys(AGENT_REGISTRY).filter(k => AGENT_REGISTRY[k].hasCounter);
         notebookTypes.forEach(type => {
             if (oldModels[type]) {
                 const specificModelId = `model_${type}`;
@@ -3186,12 +3231,9 @@ function populateModelDropdowns() {
     const models = settings.models || {};
     const notebooks = settings.notebooks || {};
 
+    // Build dropdown IDs from registry + special dropdowns
     const dropdownIds = [
-        'setting-notebook-command',
-        'setting-notebook-agent',
-        'setting-notebook-code',
-        'setting-notebook-research',
-        'setting-notebook-chat',
+        ...Object.keys(AGENT_REGISTRY).map(t => `setting-notebook-${t}`),
         'setting-research-sub-agent-model'
     ];
 
@@ -3218,19 +3260,12 @@ function populateModelDropdowns() {
         }
     });
 
-    // Set values from settings
-    const commandDropdown = document.getElementById('setting-notebook-command');
-    const agentDropdown = document.getElementById('setting-notebook-agent');
-    const codeDropdown = document.getElementById('setting-notebook-code');
-    const researchDropdown = document.getElementById('setting-notebook-research');
-    const chatDropdown = document.getElementById('setting-notebook-chat');
+    // Set values from settings (driven by registry)
+    for (const type of Object.keys(AGENT_REGISTRY)) {
+        const dropdown = document.getElementById(`setting-notebook-${type}`);
+        if (dropdown) dropdown.value = notebooks[type] || '';
+    }
     const subAgentDropdown = document.getElementById('setting-research-sub-agent-model');
-
-    if (commandDropdown) commandDropdown.value = notebooks.command || '';
-    if (agentDropdown) agentDropdown.value = notebooks.agent || '';
-    if (codeDropdown) codeDropdown.value = notebooks.code || '';
-    if (researchDropdown) researchDropdown.value = notebooks.research || '';
-    if (chatDropdown) chatDropdown.value = notebooks.chat || '';
     if (subAgentDropdown) subAgentDropdown.value = settings.researchSubAgentModel || '';
 }
 
@@ -3433,12 +3468,11 @@ function openSettings() {
 }
 
 async function saveSettings() {
-    // Get notebook model selections from dropdowns
-    const commandModel = document.getElementById('setting-notebook-command')?.value || '';
-    const agentModel = document.getElementById('setting-notebook-agent')?.value || '';
-    const codeModel = document.getElementById('setting-notebook-code')?.value || '';
-    const researchModel = document.getElementById('setting-notebook-research')?.value || '';
-    const chatModel = document.getElementById('setting-notebook-chat')?.value || '';
+    // Get notebook model selections from dropdowns (driven by registry)
+    const notebookModels = {};
+    for (const type of Object.keys(AGENT_REGISTRY)) {
+        notebookModels[type] = document.getElementById(`setting-notebook-${type}`)?.value || '';
+    }
     const researchSubAgentModel = document.getElementById('setting-research-sub-agent-model')?.value || '';
 
     // Get other settings
@@ -3460,13 +3494,7 @@ async function saveSettings() {
     }
 
     // Update settings
-    settings.notebooks = {
-        command: commandModel,
-        agent: agentModel,
-        code: codeModel,
-        research: researchModel,
-        chat: chatModel
-    };
+    settings.notebooks = notebookModels;
     settings.e2bKey = e2bKey;
     settings.serperKey = serperKey;
     settings.researchSubAgentModel = researchSubAgentModel;

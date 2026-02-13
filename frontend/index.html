@@ -20,9 +20,7 @@
             <div class="new-tab-wrapper">
                 <button class="new-tab-btn" id="newTabBtn">+</button>
                 <div class="new-tab-menu" id="newTabMenu">
-                    <div class="menu-item" data-type="chat">BASE</div>
-                    <div class="menu-item" data-type="code">CODE</div>
-                    <div class="menu-item" data-type="research">RESEARCH</div>
+                    <!-- Generated dynamically from AGENT_REGISTRY -->
                 </div>
             </div>
             <div class="tab-bar-spacer"></div>
@@ -60,11 +58,8 @@
                             <div class="notebook-type">TASK CENTER</div>
                             <h2>Task Center</h2>
                         </div>
-                        <div class="header-actions">
-                            <button class="launcher-btn" data-type="agent">AGENT</button>
-                            <button class="launcher-btn" data-type="code">CODE</button>
-                            <button class="launcher-btn" data-type="research">RESEARCH</button>
-                            <button class="launcher-btn" data-type="chat">CHAT</button>
+                        <div class="header-actions" id="launcherButtons">
+                            <!-- Launcher buttons generated dynamically from AGENT_REGISTRY -->
                             <button class="debug-btn" id="debugBtn">DEBUG</button>
                         </div>
                     </div>
@@ -210,21 +205,8 @@
                         <span class="label-text">NOTEBOOK MODELS</span>
                         <span class="label-description">Select which model to use for each notebook type</span>
                     </label>
-                    <div class="notebook-models-grid">
-                        <label>COMMAND:</label>
-                        <select id="setting-notebook-command" class="settings-select"></select>
-
-                        <label>AGENT:</label>
-                        <select id="setting-notebook-agent" class="settings-select"></select>
-
-                        <label>CODE:</label>
-                        <select id="setting-notebook-code" class="settings-select"></select>
-
-                        <label>RESEARCH:</label>
-                        <select id="setting-notebook-research" class="settings-select"></select>
-
-                        <label>CHAT:</label>
-                        <select id="setting-notebook-chat" class="settings-select"></select>
+                    <div class="notebook-models-grid" id="notebookModelsGrid">
+                        <!-- Generated dynamically from AGENT_REGISTRY -->
                     </div>
                 </div>
 
@@ -475,6 +457,6 @@
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
     <script src="research-ui.js?v=23"></script>
-    <script src="script.js?v=56"></script>
+    <script src="script.js?v=57"></script>
 </body>
 </html>

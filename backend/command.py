@@ -9,93 +9,10 @@ from typing import List, Dict
 
 logger = logging.getLogger(__name__)
 
-# Tool definitions for launching notebooks
-TOOLS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "launch_agent_notebook",
-            "description": "Launch an autonomous agent notebook for multi-step tasks that need planning and execution. Use this for complex workflows, task organization, or anything requiring multiple coordinated steps.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "task": {
-                        "type": "string",
-                        "description": "The task or instruction for the agent. Should contain all necessary context."
-                    },
-                    "task_id": {
-                        "type": "string",
-                        "description": "A 2-3 word summary of the task, separated by dashes."
-                    }
-                },
-                "required": ["task", "task_id"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "launch_code_notebook",
-            "description": "Launch a code notebook with Python execution environment. Use this for data analysis, creating visualizations, running code, debugging, or anything involving programming.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "task": {
-                        "type": "string",
-                        "description": "The coding task or question. Should contain all necessary context."
-                    },
-                    "task_id": {
-                        "type": "string",
-                        "description": "A 2-3 word summary of the task, separated by dashes."
-                    }
-                },
-                "required": ["task", "task_id"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "launch_research_notebook",
-            "description": "Launch a research notebook for deep analysis requiring web search. Use this for researching topics, gathering information from multiple sources, or analyzing current information.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "topic": {
-                        "type": "string",
-                        "description": "The research topic or question. Should be clear and specific."
-                    },
-                    "task_id": {
-                        "type": "string",
-                        "description": "A 2-3 word summary of the research topic, separated by dashes."
-                    }
-                },
-                "required": ["topic", "task_id"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "launch_chat_notebook",
-            "description": "Launch a conversational chat notebook for extended back-and-forth discussion. Use this when the user wants to continue a conversation in a dedicated space.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "message": {
-                        "type": "string",
-                        "description": "The initial message or context for the chat."
-                    },
-                    "task_id": {
-                        "type": "string",
-                        "description": "A 2-3 word summary of the conversation topic, separated by dashes."
-                    }
-                },
-                "required": ["message", "task_id"]
-            }
-        }
-    }
-]
+# Tool definitions derived from agent registry
+from agents import get_tools, get_notebook_type_map, get_tool_arg
+
+TOOLS = get_tools()
 
 MAX_TURNS = 10  # Limit conversation turns in command center
 MAX_RETRIES = 3  # Maximum retries for LLM calls
@@ -219,19 +136,13 @@ def stream_command_center(client, model: str, messages: List[Dict], extra_params
                     yield {"type": "error", "content": "Failed to parse tool arguments"}
                     return
 
-                # Map function names to notebook types
-                notebook_type_map = {
-                    "launch_agent_notebook": "agent",
-                    "launch_code_notebook": "code",
-                    "launch_research_notebook": "research",
-                    "launch_chat_notebook": "chat"
-                }
-
+                # Map function names to notebook types (derived from registry)
+                notebook_type_map = get_notebook_type_map()
                 notebook_type = notebook_type_map.get(function_name)
 
                 if notebook_type:
-                    # Get the message/task/topic from args
-                    initial_message = args.get("task") or args.get("topic") or args.get("message")
+                    # Get the initial message using the registered arg name for this type
+                    initial_message = args.get(get_tool_arg(notebook_type)) or args.get("task") or args.get("message")
                     task_id = args.get("task_id", "")
 
                     # Send launch action to frontend
