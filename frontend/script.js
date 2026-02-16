@@ -54,7 +54,7 @@ let settings = {
     // New provider/model structure
     providers: {},  // providerId -> {name, endpoint, token}
     models: {},     // modelId -> {name, providerId, modelId (API model string)}
-    notebooks: Object.fromEntries(Object.keys(AGENT_REGISTRY).map(k => [k, ''])),
+    agents: Object.fromEntries(Object.keys(AGENT_REGISTRY).map(k => [k, ''])),
     // Service API keys
     e2bKey: '',
     serperKey: '',
@@ -78,17 +78,17 @@ const actionWidgets = {};
 // Track tool call IDs for result updates (maps tabId -> tool_call_id)
 const toolCallIds = {};
 
-// Track notebooks by task_id for reuse (maps task_id -> tabId)
+// Track agents by task_id for reuse (maps task_id -> tabId)
 const taskIdToTabId = {};
 
-// Track notebook counters for each type (derived from registry)
-let notebookCounters = getDefaultCounters();
+// Track agent counters for each type (derived from registry)
+let agentCounters = getDefaultCounters();
 
 // Debounce timer for workspace saving
 let saveWorkspaceTimer = null;
 
 // Timeline data structure for sidebar
-// Maps tabId -> { type, title, events: [{type: 'user'|'assistant'|'notebook', content, childTabId?}], parentTabId?, isGenerating }
+// Maps tabId -> { type, title, events: [{type: 'user'|'assistant'|'agent', content, childTabId?}], parentTabId?, isGenerating }
 const timelineData = {
     0: { type: 'command', title: 'Task Center', events: [], parentTabId: null, isGenerating: false }
 };
@@ -107,7 +107,7 @@ function resetLocalState() {
     Object.keys(taskIdToTabId).forEach(k => delete taskIdToTabId[k]);
     researchQueryTabIds = {};
     showAllTurns = false;
-    notebookCounters = getDefaultCounters();
+    agentCounters = getDefaultCounters();
 
     // Reset timeline data
     Object.keys(timelineData).forEach(k => delete timelineData[k]);
@@ -145,7 +145,7 @@ function addTimelineEvent(tabId, eventType, content, childTabId = null) {
     const preview = content.length > 80 ? content.substring(0, 80) + '...' : content;
 
     timelineData[tabId].events.push({
-        type: eventType,  // 'user', 'assistant', or 'notebook'
+        type: eventType,  // 'user', 'assistant', or 'agent'
         content: preview,
         childTabId: childTabId,
         timestamp: Date.now()
@@ -154,8 +154,8 @@ function addTimelineEvent(tabId, eventType, content, childTabId = null) {
     renderTimeline();
 }
 
-// Register a new notebook in timeline
-function registerNotebookInTimeline(tabId, type, title, parentTabId = null) {
+// Register a new agent in timeline
+function registerAgentInTimeline(tabId, type, title, parentTabId = null) {
     timelineData[tabId] = {
         type: type,
         title: title,
@@ -164,9 +164,9 @@ function registerNotebookInTimeline(tabId, type, title, parentTabId = null) {
         isGenerating: false
     };
 
-    // If this notebook was launched from another, add a notebook event to parent
+    // If this agent was launched from another, add an agent event to parent
     if (parentTabId !== null && timelineData[parentTabId]) {
-        addTimelineEvent(parentTabId, 'notebook', title, tabId);
+        addTimelineEvent(parentTabId, 'agent', title, tabId);
     }
 
     renderTimeline();
@@ -180,7 +180,7 @@ function setTimelineGenerating(tabId, isGenerating) {
     }
 }
 
-// Update notebook title in timeline
+// Update agent title in timeline
 function updateTimelineTitle(tabId, title) {
     if (timelineData[tabId]) {
         timelineData[tabId].title = title;
@@ -188,7 +188,7 @@ function updateTimelineTitle(tabId, title) {
     }
 }
 
-// Remove notebook from timeline
+// Remove agent from timeline
 function removeFromTimeline(tabId) {
     // Remove from parent's events if it was a child
     const notebook = timelineData[tabId];
@@ -246,8 +246,8 @@ function reopenClosedTab(tabId, notebook) {
         // Restore the saved content (includes all messages)
         content.innerHTML = notebook.savedContent;
     } else {
-        // Fallback: create fresh notebook content
-        content.innerHTML = createNotebookContent(type, tabId, title);
+        // Fallback: create fresh agent content
+        content.innerHTML = createAgentContent(type, tabId, title);
     }
 
     document.querySelector('.main-content').appendChild(content);
@@ -283,7 +283,7 @@ function reopenClosedTab(tabId, notebook) {
             });
         }
 
-        // If this is a code notebook, start the sandbox proactively
+        // If this is a code agent, start the sandbox proactively
         if (type === 'code') {
             startSandbox(tabId);
         }
@@ -298,17 +298,17 @@ function reopenClosedTab(tabId, notebook) {
 
 // Render the full timeline widget
 function renderTimeline() {
-    const sidebarContent = document.getElementById('sidebarNotebooks');
+    const sidebarContent = document.getElementById('sidebarAgents');
     if (!sidebarContent) return;
 
-    // Get root notebooks (those without parents) - always include command center for workspace name
-    const rootNotebooks = Object.entries(timelineData)
+    // Get root agents (those without parents) - always include command center for workspace name
+    const rootAgents = Object.entries(timelineData)
         .filter(([id, data]) => data.parentTabId === null);
 
     let html = '';
 
-    for (const [tabId, notebook] of rootNotebooks) {
-        html += renderNotebookTimeline(parseInt(tabId), notebook);
+    for (const [tabId, notebook] of rootAgents) {
+        html += renderAgentTimeline(parseInt(tabId), notebook);
     }
 
     sidebarContent.innerHTML = html;
@@ -375,8 +375,8 @@ function renderTimeline() {
     });
 }
 
-// Render a single notebook's timeline (recursive for nested)
-function renderNotebookTimeline(tabId, notebook, isNested = false) {
+// Render a single agent's timeline (recursive for nested)
+function renderAgentTimeline(tabId, notebook, isNested = false) {
     const isActive = activeTabId === tabId;
     const isClosed = notebook.isClosed || false;
     const typeLabel = getTypeLabel(notebook.type);
@@ -434,7 +434,7 @@ function renderNotebookTimeline(tabId, notebook, isNested = false) {
                 <div class="tl-row turn user" data-tab-id="${tabId}">
                     <div class="tl-dot" data-tooltip="${escapeHtml(event.content)}"></div>
                 </div>`;
-        } else if (group.type === 'notebook') {
+        } else if (group.type === 'agent') {
             const event = group.events[0];
             if (event.childTabId !== null) {
                 const childNotebook = timelineData[event.childTabId];
@@ -472,7 +472,7 @@ function renderNotebookTimeline(tabId, notebook, isNested = false) {
                         const isComplete = !childIsGenerating;
                         html += `
                             <div class="tl-nested${isComplete ? ' complete' : ''}${isCollapsed ? ' collapsed' : ''}" data-child-tab-id="${event.childTabId}">
-                                ${renderNotebookTimeline(event.childTabId, childNotebook, true)}
+                                ${renderAgentTimeline(event.childTabId, childNotebook, true)}
                             </div>`;
                         // Return row with dot on parent line - only when subagent is complete
                         if (isComplete) {
@@ -639,15 +639,15 @@ function renderLauncherButtons() {
     }
 }
 
-function renderNotebookModelSelectors() {
-    const grid = document.getElementById('notebookModelsGrid');
+function renderAgentModelSelectors() {
+    const grid = document.getElementById('agentModelsGrid');
     if (!grid) return;
     grid.innerHTML = '';
     for (const [key, agent] of Object.entries(AGENT_REGISTRY)) {
         const label = document.createElement('label');
         label.textContent = `${agent.label}:`;
         const select = document.createElement('select');
-        select.id = `setting-notebook-${key}`;
+        select.id = `setting-agent-${key}`;
         select.className = 'settings-select';
         grid.appendChild(label);
         grid.appendChild(select);
@@ -658,14 +658,14 @@ function initializeEventListeners() {
     // Generate dynamic UI elements from registry
     renderLauncherButtons();
     renderNewTabMenu();
-    renderNotebookModelSelectors();
+    renderAgentModelSelectors();
 
     // Launcher buttons in command center
     document.querySelectorAll('.launcher-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
             const type = btn.dataset.type;
-            createNotebookTab(type);
+            createAgentTab(type);
         });
     });
 
@@ -746,7 +746,7 @@ function initializeEventListeners() {
     document.querySelectorAll('.menu-item').forEach(item => {
         item.addEventListener('click', () => {
             const type = item.dataset.type;
-            createNotebookTab(type);
+            createAgentTab(type);
             newTabMenu.classList.remove('active');
         });
     });
@@ -1178,7 +1178,7 @@ function initializeSessionListeners() {
     }
 }
 
-function createNotebookTab(type, initialMessage = null, autoSwitch = true, taskId = null, parentTabId = null) {
+function createAgentTab(type, initialMessage = null, autoSwitch = true, taskId = null, parentTabId = null) {
     const tabId = tabCounter++;
 
     // Use task_id if provided, otherwise generate default title
@@ -1186,17 +1186,17 @@ function createNotebookTab(type, initialMessage = null, autoSwitch = true, taskI
     if (taskId) {
         // Convert dashes to spaces and title case for display
         title = taskId;
-        // Register this notebook for task_id reuse
+        // Register this agent for task_id reuse
         taskIdToTabId[taskId] = tabId;
     } else if (type !== 'command-center') {
-        notebookCounters[type]++;
+        agentCounters[type]++;
         title = `New ${type} task`;
     } else {
         title = getTypeLabel(type);
     }
 
     // Register in timeline
-    registerNotebookInTimeline(tabId, type, title, parentTabId);
+    registerAgentInTimeline(tabId, type, title, parentTabId);
 
     // Create tab
     const tab = document.createElement('div');
@@ -1216,7 +1216,7 @@ function createNotebookTab(type, initialMessage = null, autoSwitch = true, taskI
     const content = document.createElement('div');
     content.className = 'tab-content';
     content.dataset.contentId = tabId;
-    content.innerHTML = createNotebookContent(type, tabId, title);
+    content.innerHTML = createAgentContent(type, tabId, title);
 
     document.querySelector('.main-content').appendChild(content);
 
@@ -1248,7 +1248,7 @@ function createNotebookTab(type, initialMessage = null, autoSwitch = true, taskI
             });
         }
 
-        // If this is a code notebook, start the sandbox proactively
+        // If this is a code agent, start the sandbox proactively
         if (type === 'code') {
             startSandbox(tabId);
         }
@@ -1269,7 +1269,7 @@ function createNotebookTab(type, initialMessage = null, autoSwitch = true, taskI
     return tabId; // Return the tabId so we can reference it
 }
 
-function createNotebookContent(type, tabId, title = null) {
+function createAgentContent(type, tabId, title = null) {
     if (type === 'command-center') {
         return document.querySelector('[data-content-id="0"]').innerHTML;
     }
@@ -1281,15 +1281,15 @@ function createNotebookContent(type, tabId, title = null) {
     const displayTitle = title || `New ${type} task`;
 
     return `
-        <div class="notebook-interface">
-            <div class="notebook-header">
+        <div class="agent-interface">
+            <div class="agent-header">
                 <div>
-                    <div class="notebook-type">${getTypeLabel(type)}</div>
+                    <div class="agent-type">${getTypeLabel(type)}</div>
                     <h2>${escapeHtml(displayTitle)}</h2>
                 </div>
             </div>
-            <div class="notebook-body">
-                <div class="chat-container" id="messages-${uniqueId}" data-notebook-type="${type}">
+            <div class="agent-body">
+                <div class="chat-container" id="messages-${uniqueId}" data-agent-type="${type}">
                 </div>
             </div>
             <div class="input-area">
@@ -1341,11 +1341,11 @@ function closeTab(tabId) {
     const content = document.querySelector(`[data-content-id="${tabId}"]`);
 
     if (tab && content) {
-        // Check if this is a code notebook and stop its sandbox
+        // Check if this is a code agent and stop its sandbox
         const chatContainer = content.querySelector('.chat-container');
-        const notebookType = chatContainer?.dataset.notebookType || 'chat';
+        const agentType = chatContainer?.dataset.agentType || 'chat';
 
-        if (notebookType === 'code') {
+        if (agentType === 'code') {
             stopSandbox(tabId);
         }
 
@@ -1409,10 +1409,10 @@ function hideProgressWidget(chatContainer) {
 }
 
 function scrollChatToBottom(chatContainer) {
-    // The actual scrolling container is .notebook-body, not .chat-container
-    const notebookBody = chatContainer.closest('.notebook-body');
-    if (notebookBody) {
-        notebookBody.scrollTop = notebookBody.scrollHeight;
+    // The actual scrolling container is .agent-body
+    const agentBody = chatContainer.closest('.agent-body');
+    if (agentBody) {
+        agentBody.scrollTop = agentBody.scrollHeight;
     }
 }
 
@@ -1445,18 +1445,18 @@ async function sendMessage(tabId) {
     // Add to timeline
     addTimelineEvent(tabId, 'user', message);
 
-    // Scroll the notebook body (the actual scrolling container) to bottom
-    const notebookBody = chatContainer.closest('.notebook-body');
-    if (notebookBody) {
-        notebookBody.scrollTop = notebookBody.scrollHeight;
+    // Scroll the agent body (the actual scrolling container) to bottom
+    const agentBody = chatContainer.closest('.agent-body');
+    if (agentBody) {
+        agentBody.scrollTop = agentBody.scrollHeight;
     }
 
     // Show progress widget while waiting for response
     showProgressWidget(chatContainer);
 
-    // Generate a title for the notebook if this is the first message and not command center
+    // Generate a title for the agent if this is the first message and not command center
     if (isFirstMessage && tabId !== 0) {
-        generateNotebookTitle(tabId, message);
+        generateAgentTitle(tabId, message);
     }
 
     // Clear input and disable it during processing
@@ -1467,14 +1467,14 @@ async function sendMessage(tabId) {
     // Set tab to generating state
     setTabGenerating(tabId, true);
 
-    // Determine notebook type from chat container ID
-    const notebookType = getNotebookTypeFromContainer(chatContainer);
+    // Determine agent type from chat container ID
+    const agentType = getAgentTypeFromContainer(chatContainer);
 
-    // Send full conversation history for all notebook types (stateless backend)
+    // Send full conversation history for all agent types (stateless backend)
     const messages = getConversationHistory(chatContainer);
 
     // Stream response from backend
-    await streamChatResponse(messages, chatContainer, notebookType, tabId);
+    await streamChatResponse(messages, chatContainer, agentType, tabId);
 
     // Re-enable input and mark generation as complete
     input.disabled = false;
@@ -1485,7 +1485,7 @@ async function sendMessage(tabId) {
     saveWorkspaceDebounced();
 }
 
-async function generateNotebookTitle(tabId, query) {
+async function generateAgentTitle(tabId, query) {
     const currentSettings = getSettings();
     const backendEndpoint = '/api';
     const llmEndpoint = currentSettings.endpoint || 'https://api.openai.com/v1';
@@ -1526,18 +1526,18 @@ async function generateNotebookTitle(tabId, query) {
     }
 }
 
-function getNotebookTypeFromContainer(chatContainer) {
-    // Try to get type from data attribute first (for dynamically created notebooks)
-    const typeFromData = chatContainer.dataset.notebookType;
+function getAgentTypeFromContainer(chatContainer) {
+    // Try to get type from data attribute first (for dynamically created agents)
+    const typeFromData = chatContainer.dataset.agentType;
     if (typeFromData) {
         return typeFromData;
     }
 
-    // Fallback: Extract notebook type from the container ID (e.g., "messages-command" -> "command")
+    // Fallback: Extract agent type from the container ID (e.g., "messages-command" -> "command")
     const containerId = chatContainer.id;
     if (containerId && containerId.startsWith('messages-')) {
         const type = containerId.replace('messages-', '');
-        // Map to notebook type
+        // Map to agent type
         if (type === 'command') return 'command';
         if (type.startsWith('agent')) return 'agent';
         if (type.startsWith('code')) return 'code';
@@ -1575,8 +1575,8 @@ function getConversationHistory(chatContainer) {
                     funcName = toolCall.function_name;
                     funcArgs = toolCall.arguments;
                 } else {
-                    // Command center-style tool call (launch_*_notebook)
-                    funcName = `launch_${toolCall.notebook_type}_notebook`;
+                    // Command center-style tool call (launch_*_agent)
+                    funcName = `launch_${toolCall.agent_type}_agent`;
                     funcArgs = JSON.stringify({
                         task: toolCall.message,
                         topic: toolCall.message,
@@ -1617,12 +1617,12 @@ function getConversationHistory(chatContainer) {
     return messages;
 }
 
-async function streamChatResponse(messages, chatContainer, notebookType, tabId) {
+async function streamChatResponse(messages, chatContainer, agentType, tabId) {
     const currentSettings = getSettings();
     const backendEndpoint = '/api';
 
-    // Resolve model configuration for this notebook type
-    let modelConfig = resolveModelConfig(notebookType);
+    // Resolve model configuration for this agent type
+    let modelConfig = resolveModelConfig(agentType);
     if (!modelConfig) {
         modelConfig = getDefaultModelConfig();
     }
@@ -1666,7 +1666,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 messages: messages,
-                notebook_type: notebookType,
+                agent_type: agentType,
                 stream: true,
                 endpoint: modelConfig.endpoint,
                 token: modelConfig.token || null,
@@ -1683,7 +1683,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                 research_sub_agent_extra_params: researchSubAgentConfig?.extraParams || null,
                 research_parallel_workers: currentSettings.researchParallelWorkers || null,
                 research_max_websites: currentSettings.researchMaxWebsites || null,
-                notebook_id: tabId.toString(),  // Send unique tab ID for sandbox sessions
+                agent_id: tabId.toString(),  // Send unique tab ID for sandbox sessions
                 frontend_context: getFrontendContext()  // Dynamic context for system prompts
             })
         });
@@ -1762,7 +1762,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         // Still generating - no action needed
 
                     } else if (data.type === 'result') {
-                        // Notebook result - update command center widget
+                        // Agent result - update command center widget
                         updateActionWidgetWithResult(tabId, data.content, data.figures, data.images);
 
                     } else if (data.type === 'result_preview') {
@@ -1846,7 +1846,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                             const globalIdx = startIdx + qi;
                             const virtualId = `research-${tabId}-q${globalIdx}`;
                             researchQueryTabIds[globalIdx] = virtualId;
-                            registerNotebookInTimeline(virtualId, 'search', data.queries[qi], tabId);
+                            registerAgentInTimeline(virtualId, 'search', data.queries[qi], tabId);
                             setTimelineGenerating(virtualId, true);
                         }
 
@@ -1866,7 +1866,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         } else if (data.query_index === -1) {
                             // Browse result — create a virtual browse entry if needed
                             const browseId = `research-${tabId}-browse-${Date.now()}`;
-                            registerNotebookInTimeline(browseId, 'browse', data.url || 'webpage', tabId);
+                            registerAgentInTimeline(browseId, 'browse', data.url || 'webpage', tabId);
                             addTimelineEvent(browseId, 'assistant', data.title || data.url || 'page');
                             setTimelineGenerating(browseId, false);
                         }
@@ -1979,7 +1979,14 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                             } catch(e) { /* ignore parse errors */ }
                         } else if (data.tool === 'read_url') {
                             const len = data.result?.length || 0;
-                            outputHtml = `<div class="tool-cell-read-summary">${len > 0 ? `Extracted ${(len / 1000).toFixed(1)}k chars` : 'No content extracted'}</div>`;
+                            const markdown = data.result?.markdown || '';
+                            const summaryText = len > 0 ? `Extracted ${(len / 1000).toFixed(1)}k chars` : 'No content extracted';
+                            if (markdown) {
+                                const toggleId = `read-content-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+                                outputHtml = `<div class="tool-cell-read-summary">${summaryText} <button class="read-content-toggle" onclick="const el=document.getElementById('${toggleId}');el.classList.toggle('expanded');this.textContent=el.classList.contains('expanded')?'Hide':'Show content'">Show content</button></div><div id="${toggleId}" class="read-content-body">${parseMarkdown(markdown)}</div>`;
+                            } else {
+                                outputHtml = `<div class="tool-cell-read-summary">${summaryText}</div>`;
+                            }
                         } else if (data.tool === 'screenshot_url' && data.image) {
                             outputHtml = `<img src="data:image/png;base64,${data.image}" alt="Screenshot" class="screenshot-img" />`;
                         } else if ((data.tool === 'generate_image' || data.tool === 'edit_image' || data.tool === 'read_image_url') && data.image) {
@@ -1999,7 +2006,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'content') {
-                        // Regular streaming content (non-code notebooks)
+                        // Regular streaming content (non-code agents)
                         if (!currentMessageEl) {
                             currentMessageEl = createAssistantMessage(chatContainer);
                         }
@@ -2008,8 +2015,8 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'launch') {
-                        // Tool-based notebook launch from command center
-                        const notebookType = data.notebook_type;
+                        // Tool-based agent launch from command center
+                        const agentType = data.agent_type;
                         const initialMessage = data.initial_message;
                         const taskId = data.task_id;
                         const toolCallId = data.tool_call_id;
@@ -2024,7 +2031,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                             chatContainer.appendChild(toolCallMsg);
                         }
                         toolCallMsg.setAttribute('data-tool-call', JSON.stringify({
-                            notebook_type: notebookType,
+                            agent_type: agentType,
                             message: initialMessage,
                             tool_call_id: toolCallId
                         }));
@@ -2035,14 +2042,14 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         toolResponseMsg.style.display = 'none';
                         toolResponseMsg.setAttribute('data-tool-response', JSON.stringify({
                             tool_call_id: toolCallId,
-                            content: `Launched ${notebookType} notebook with task: ${initialMessage}`
+                            content: `Launched ${agentType} agent with task: ${initialMessage}`
                         }));
                         chatContainer.appendChild(toolResponseMsg);
 
                         // The action widget will show the launch visually
-                        handleActionToken(notebookType, initialMessage, (targetTabId) => {
-                            showActionWidget(chatContainer, notebookType, initialMessage, targetTabId, taskId);
-                            // Store tool call ID for this notebook tab so we can send result back
+                        handleActionToken(agentType, initialMessage, (targetTabId) => {
+                            showActionWidget(chatContainer, agentType, initialMessage, targetTabId, taskId);
+                            // Store tool call ID for this agent tab so we can send result back
                             toolCallIds[targetTabId] = toolCallId;
                         }, taskId, tabId);
 
@@ -2053,8 +2060,8 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                         // Remove retry indicator on success
                         removeRetryIndicator(chatContainer);
 
-                        // Reset research state when research notebook completes
-                        if (notebookType === 'research' && typeof resetResearchState === 'function') {
+                        // Reset research state when research agent completes
+                        if (agentType === 'research' && typeof resetResearchState === 'function') {
                             // Mark all research virtual sub-agents as done
                             for (const virtualId of Object.values(researchQueryTabIds)) {
                                 setTimelineGenerating(virtualId, false);
@@ -2063,7 +2070,7 @@ async function streamChatResponse(messages, chatContainer, notebookType, tabId) 
                             resetResearchState();
                         }
 
-                        // Check for action tokens in regular notebooks (legacy support)
+                        // Check for action tokens in regular agents (legacy support)
                         if (fullResponse) {
                             const actionMatch = fullResponse.match(/<action:(agent|code|research|chat)>([\s\S]*?)<\/action>/i);
                             if (actionMatch) {
@@ -2304,7 +2311,7 @@ function showActionWidget(chatContainer, action, message, targetTabId, taskId = 
         </div>
     `;
 
-    // Make header clickable to jump to the notebook
+    // Make header clickable to jump to the agent
     const clickableArea = widget.querySelector('.action-widget-clickable');
 
     const clickHandler = () => {
@@ -2442,7 +2449,7 @@ async function updateActionWidgetWithResult(tabId, resultContent, figures, image
 }
 
 function sendMessageToTab(tabId, message) {
-    // Programmatically send a message to an existing notebook tab
+    // Programmatically send a message to an existing agent tab
     const content = document.querySelector(`[data-content-id="${tabId}"]`);
     if (!content) return;
 
@@ -2455,13 +2462,13 @@ function sendMessageToTab(tabId, message) {
 }
 
 function handleActionToken(action, message, callback, taskId = null, parentTabId = null) {
-    // Check if a notebook with this task_id already exists
+    // Check if an agent with this task_id already exists
     if (taskId && taskIdToTabId[taskId]) {
         const existingTabId = taskIdToTabId[taskId];
         const existingContent = document.querySelector(`[data-content-id="${existingTabId}"]`);
 
         if (existingContent) {
-            // Send the message to the existing notebook
+            // Send the message to the existing agent
             sendMessageToTab(existingTabId, message);
             if (callback) {
                 callback(existingTabId);
@@ -2473,10 +2480,10 @@ function handleActionToken(action, message, callback, taskId = null, parentTabId
         }
     }
 
-    // Open the notebook with the extracted message as initial prompt
+    // Open the agent with the extracted message as initial prompt
     // Don't auto-switch to the new tab (autoSwitch = false)
     setTimeout(() => {
-        const newTabId = createNotebookTab(action, message, false, taskId, parentTabId);
+        const newTabId = createAgentTab(action, message, false, taskId, parentTabId);
         if (callback) {
             callback(newTabId);
         }
@@ -2656,7 +2663,7 @@ async function loadWorkspace() {
 function restoreWorkspace(workspace) {
     // Restore counters
     tabCounter = workspace.tabCounter || 1;
-    notebookCounters = workspace.notebookCounters || getDefaultCounters();
+    agentCounters = workspace.agentCounters || workspace.notebookCounters || getDefaultCounters();
 
     // Restore timeline data before tabs so renderTimeline works
     if (workspace.timelineData) {
@@ -2706,7 +2713,7 @@ function restoreTab(tabData) {
     const content = document.createElement('div');
     content.className = 'tab-content';
     content.dataset.contentId = tabData.id;
-    content.innerHTML = createNotebookContent(tabData.type, tabData.id);
+    content.innerHTML = createAgentContent(tabData.type, tabData.id);
     document.querySelector('.main-content').appendChild(content);
 
     // Add event listeners for the new content
@@ -2732,7 +2739,7 @@ function restoreTab(tabData) {
     // Restore messages
     restoreTabMessages(tabData);
 
-    // If this is a code notebook, start the sandbox proactively
+    // If this is a code agent, start the sandbox proactively
     if (tabData.type === 'code') {
         startSandbox(tabData.id);
     }
@@ -2986,7 +2993,7 @@ function serializeWorkspace() {
         version: 1,
         tabCounter: tabCounter,
         activeTabId: activeTabId,
-        notebookCounters: notebookCounters,
+        agentCounters: agentCounters,
         tabs: [],
         timelineData: serializeTimelineData()
     };
@@ -3001,8 +3008,8 @@ function serializeWorkspace() {
         const content = document.querySelector(`[data-content-id="${tabId}"]`);
         if (content) {
             const chatContainer = content.querySelector('.chat-container');
-            const notebookType = chatContainer?.dataset.notebookType || 'chat';
-            workspace.tabs.push(serializeTab(tabId, notebookType));
+            const agentType = chatContainer?.dataset.agentType || 'chat';
+            workspace.tabs.push(serializeTab(tabId, agentType));
         }
     }
 
@@ -3217,7 +3224,7 @@ function migrateSettings(oldSettings) {
     const newSettings = {
         providers: {},
         models: {},
-        notebooks: {
+        agents: {
             command: '',
             agent: '',
             code: '',
@@ -3254,18 +3261,18 @@ function migrateSettings(oldSettings) {
                 modelId: oldSettings.model
             };
 
-            // Set as default for all notebooks
-            newSettings.notebooks.command = modelId;
-            newSettings.notebooks.agent = modelId;
-            newSettings.notebooks.code = modelId;
-            newSettings.notebooks.research = modelId;
-            newSettings.notebooks.chat = modelId;
+            // Set as default for all agents
+            newSettings.agents.command = modelId;
+            newSettings.agents.agent = modelId;
+            newSettings.agents.code = modelId;
+            newSettings.agents.research = modelId;
+            newSettings.agents.chat = modelId;
         }
 
-        // Migrate notebook-specific models if they existed
+        // Migrate agent-specific models if they existed
         const oldModels = oldSettings.models || {};
-        const notebookTypes = Object.keys(AGENT_REGISTRY).filter(k => AGENT_REGISTRY[k].hasCounter);
-        notebookTypes.forEach(type => {
+        const agentTypes = Object.keys(AGENT_REGISTRY).filter(k => AGENT_REGISTRY[k].hasCounter);
+        agentTypes.forEach(type => {
             if (oldModels[type]) {
                 const specificModelId = `model_${type}`;
                 newSettings.models[specificModelId] = {
@@ -3273,7 +3280,7 @@ function migrateSettings(oldSettings) {
                     providerId: providerId,
                     modelId: oldModels[type]
                 };
-                newSettings.notebooks[type] = specificModelId;
+                newSettings.agents[type] = specificModelId;
             }
         });
     }
@@ -3298,7 +3305,7 @@ async function loadSettings() {
 
     // Fallback to localStorage if backend is unavailable
     if (!loadedSettings) {
-        const savedSettings = localStorage.getItem('productive_settings');
+        const savedSettings = localStorage.getItem('agentui_settings') || localStorage.getItem('productive_settings');
         console.log('Loading settings from localStorage:', savedSettings ? 'found' : 'not found');
         if (savedSettings) {
             try {
@@ -3311,6 +3318,11 @@ async function loadSettings() {
     }
 
     if (loadedSettings) {
+        // Migrate old "notebooks" key to "agents"
+        if (loadedSettings.notebooks && !loadedSettings.agents) {
+            loadedSettings.agents = loadedSettings.notebooks;
+            delete loadedSettings.notebooks;
+        }
         // Migrate if needed
         if (!loadedSettings.settingsVersion || loadedSettings.settingsVersion < 2) {
             loadedSettings = migrateSettings(loadedSettings);
@@ -3400,14 +3412,14 @@ function renderModelsList() {
     container.innerHTML = html;
 }
 
-// Populate model dropdowns for notebook selection
+// Populate model dropdowns for agent selection
 function populateModelDropdowns() {
     const models = settings.models || {};
-    const notebooks = settings.notebooks || {};
+    const agents = settings.agents || {};
 
     // Build dropdown IDs from registry + special dropdowns
     const dropdownIds = [
-        ...Object.keys(AGENT_REGISTRY).map(t => `setting-notebook-${t}`),
+        ...Object.keys(AGENT_REGISTRY).map(t => `setting-agent-${t}`),
         'setting-research-sub-agent-model',
         'setting-image-gen-model',
         'setting-image-edit-model'
@@ -3438,8 +3450,8 @@ function populateModelDropdowns() {
 
     // Set values from settings (driven by registry)
     for (const type of Object.keys(AGENT_REGISTRY)) {
-        const dropdown = document.getElementById(`setting-notebook-${type}`);
-        if (dropdown) dropdown.value = notebooks[type] || '';
+        const dropdown = document.getElementById(`setting-agent-${type}`);
+        if (dropdown) dropdown.value = agents[type] || '';
     }
     const subAgentDropdown = document.getElementById('setting-research-sub-agent-model');
     if (subAgentDropdown) subAgentDropdown.value = settings.researchSubAgentModel || '';
@@ -3591,17 +3603,17 @@ function editModel(modelId) {
 
 // Delete model
 function deleteModel(modelId) {
-    // Check if any notebooks use this model
-    const notebooksUsingModel = Object.entries(settings.notebooks || {})
+    // Check if any agents use this model
+    const agentsUsingModel = Object.entries(settings.agents || {})
         .filter(([_, mid]) => mid === modelId);
 
-    if (notebooksUsingModel.length > 0) {
-        const warning = `This model is used by: ${notebooksUsingModel.map(([t]) => t).join(', ')}. Delete anyway?`;
+    if (agentsUsingModel.length > 0) {
+        const warning = `This model is used by: ${agentsUsingModel.map(([t]) => t).join(', ')}. Delete anyway?`;
         if (!confirm(warning)) return;
 
-        // Clear the notebook assignments
-        notebooksUsingModel.forEach(([type]) => {
-            settings.notebooks[type] = '';
+        // Clear the agent assignments
+        agentsUsingModel.forEach(([type]) => {
+            settings.agents[type] = '';
         });
     } else if (!confirm('Delete this model?')) {
         return;
@@ -3653,10 +3665,10 @@ function openSettings() {
 }
 
 async function saveSettings() {
-    // Get notebook model selections from dropdowns (driven by registry)
-    const notebookModels = {};
+    // Get agent model selections from dropdowns (driven by registry)
+    const agentModels = {};
     for (const type of Object.keys(AGENT_REGISTRY)) {
-        notebookModels[type] = document.getElementById(`setting-notebook-${type}`)?.value || '';
+        agentModels[type] = document.getElementById(`setting-agent-${type}`)?.value || '';
     }
     const researchSubAgentModel = document.getElementById('setting-research-sub-agent-model')?.value || '';
 
@@ -3682,7 +3694,7 @@ async function saveSettings() {
     }
 
     // Update settings
-    settings.notebooks = notebookModels;
+    settings.agents = agentModels;
     settings.e2bKey = e2bKey;
     settings.serperKey = serperKey;
     settings.hfToken = hfToken;
@@ -3705,11 +3717,11 @@ async function saveSettings() {
             console.log('Settings saved to file:', settings);
         } else {
             console.error('Failed to save settings to file, falling back to localStorage');
-            localStorage.setItem('productive_settings', JSON.stringify(settings));
+            localStorage.setItem('agentui_settings', JSON.stringify(settings));
         }
     } catch (e) {
         console.error('Could not save settings to backend, falling back to localStorage:', e);
-        localStorage.setItem('productive_settings', JSON.stringify(settings));
+        localStorage.setItem('agentui_settings', JSON.stringify(settings));
     }
 
     // Apply theme
@@ -3867,10 +3879,10 @@ function getSettings() {
     return settings;
 }
 
-// Resolve model configuration for a notebook type
+// Resolve model configuration for an agent type
 // Returns { endpoint, token, model, extraParams } or null if not configured
-function resolveModelConfig(notebookType) {
-    const modelId = settings.notebooks?.[notebookType];
+function resolveModelConfig(agentType) {
+    const modelId = settings.agents?.[agentType];
     if (!modelId) return null;
 
     const model = settings.models?.[modelId];
@@ -3921,12 +3933,12 @@ function getFrontendContext() {
             textPrimary: theme.textPrimary,
             textSecondary: theme.textSecondary
         } : null,
-        open_notebooks: getOpenNotebookTypes()
+        open_agents: getOpenAgentTypes()
     };
 }
 
-// Get list of open notebook types
-function getOpenNotebookTypes() {
+// Get list of open agent types
+function getOpenAgentTypes() {
     const tabs = document.querySelectorAll('.tab[data-tab-id]');
     const types = [];
     tabs.forEach(tab => {
@@ -3937,8 +3949,8 @@ function getOpenNotebookTypes() {
             const content = document.querySelector(`[data-content-id="${tabId}"]`);
             if (content) {
                 const chatContainer = content.querySelector('.chat-container');
-                if (chatContainer && chatContainer.dataset.notebookType) {
-                    types.push(chatContainer.dataset.notebookType);
+                if (chatContainer && chatContainer.dataset.agentType) {
+                    types.push(chatContainer.dataset.agentType);
                 }
             }
         }
@@ -3946,7 +3958,7 @@ function getOpenNotebookTypes() {
     return types;
 }
 
-// Sandbox management for code notebooks
+// Sandbox management for code agents
 async function startSandbox(tabId) {
     const currentSettings = getSettings();
     const backendEndpoint = '/api';
@@ -3956,7 +3968,7 @@ async function startSandbox(tabId) {
         return;
     }
 
-    // Add a status message to the notebook
+    // Add a status message to the agent
     const uniqueId = `code-${tabId}`;
     const chatContainer = document.getElementById(`messages-${uniqueId}`);
     if (chatContainer) {

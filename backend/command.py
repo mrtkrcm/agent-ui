@@ -1,5 +1,5 @@
 """
-Command center backend - handles tool-based notebook launching
+Command center backend - handles tool-based agent launching
 """
 import json
 import logging
@@ -10,7 +10,7 @@ from typing import List, Dict
 logger = logging.getLogger(__name__)
 
 # Tool definitions derived from agent registry
-from agents import get_tools, get_notebook_type_map, get_tool_arg
+from agents import get_tools, get_agent_type_map, get_tool_arg
 
 TOOLS = get_tools()
 
@@ -58,7 +58,7 @@ def parse_llm_error(error: Exception) -> dict:
 
 def stream_command_center(client, model: str, messages: List[Dict], extra_params: dict = None):
     """
-    Stream command center responses with notebook launching capabilities
+    Stream command center responses with agent launching capabilities
 
     Yields:
         dict: Updates with type 'thinking', 'launch', 'done', or 'error'
@@ -124,7 +124,7 @@ def stream_command_center(client, model: str, messages: List[Dict], extra_params
         if content.strip():
             yield {"type": "thinking", "content": content}
 
-        # Handle tool calls (notebook launches)
+        # Handle tool calls (agent launches)
         if tool_calls:
             for tool_call in tool_calls:
                 function_name = tool_call.function.name
@@ -136,26 +136,25 @@ def stream_command_center(client, model: str, messages: List[Dict], extra_params
                     yield {"type": "error", "content": "Failed to parse tool arguments"}
                     return
 
-                # Map function names to notebook types (derived from registry)
-                notebook_type_map = get_notebook_type_map()
-                notebook_type = notebook_type_map.get(function_name)
+                # Map function names to agent types (derived from registry)
+                agent_type_map = get_agent_type_map()
+                agent_type = agent_type_map.get(function_name)
 
-                if notebook_type:
+                if agent_type:
                     # Get the initial message using the registered arg name for this type
-                    initial_message = args.get(get_tool_arg(notebook_type)) or args.get("task") or args.get("message")
+                    initial_message = args.get(get_tool_arg(agent_type)) or args.get("task") or args.get("message")
                     task_id = args.get("task_id", "")
 
                     # Send launch action to frontend
                     yield {
                         "type": "launch",
-                        "notebook_type": notebook_type,
+                        "agent_type": agent_type,
                         "initial_message": initial_message,
                         "task_id": task_id,
                         "tool_call_id": tool_call.id
                     }
 
                     # Add tool call to message history for context
-                    # (but we don't continue the conversation after launching)
                     messages.append({
                         "role": "assistant",
                         "content": content,
@@ -172,10 +171,10 @@ def stream_command_center(client, model: str, messages: List[Dict], extra_params
                     messages.append({
                         "role": "tool",
                         "tool_call_id": tool_call.id,
-                        "content": f"Launched {notebook_type} notebook with task: {initial_message}"
+                        "content": f"Launched {agent_type} agent with task: {initial_message}"
                     })
 
-                    # Notebook launched - we're done
+                    # Agent launched - we're done
                     done = True
                 else:
                     yield {"type": "error", "content": f"Unknown tool: {function_name}"}

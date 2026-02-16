@@ -45,7 +45,7 @@ def sample_workspace():
         "version": 1,
         "tabCounter": 3,
         "activeTabId": 0,
-        "notebookCounters": {
+        "agentCounters": {
             "agent": 1,
             "code": 1,
             "research": 0,

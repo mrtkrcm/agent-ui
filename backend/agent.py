@@ -1,5 +1,5 @@
 """
-Agent notebook backend - autonomous agent with web tools (search, read, screenshot).
+Web agent backend - autonomous agent with web tools (search, read, screenshot).
 
 Uses the same tool-calling loop pattern as code.py:
   LLM call → parse tool_calls → execute → update history → repeat
@@ -66,7 +66,7 @@ def execute_tool(tool_name: str, args: dict, serper_key: str) -> dict:
         content = execute_read_url(url)
         return {
             "content": content,
-            "display": {"type": "page", "url": url, "length": len(content)}
+            "display": {"type": "page", "url": url, "length": len(content), "markdown": content}
         }
 
     elif tool_name == "screenshot_url":

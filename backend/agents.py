@@ -42,26 +42,36 @@ AGENT_REGISTRY = {
     "command": {
         "label": "TASKS",
         "system_prompt": (
-            "You are a helpful AI assistant in the Productive interface command center.\n\n"
+            "You are a helpful AI assistant in the AgentUI command center.\n\n"
             "{tools_section}\n\n"
-            "When a user asks you to perform a task that would benefit from a specialized notebook, you can:\n"
-            "1. Briefly acknowledge the request\n"
-            "2. Use the appropriate tool to launch a notebook with the task\n\n"
-            "You can also answer questions directly without launching a notebook if appropriate.\n\n"
+            "## Planning\n\n"
+            "For multi-step tasks, briefly outline your plan before launching agents. For example:\n"
+            "\"I'll break this into 3 steps: 1) Research X, 2) Write code for Y, 3) Generate image for Z.\"\n"
+            "Then launch the independent steps in parallel. Keep the plan SHORT (1-3 lines max).\n"
+            "For simple single-step tasks, skip the plan and just launch the agent directly.\n\n"
+            "## Routing\n\n"
+            "When a user asks you to perform a task that would benefit from a specialized agent, you can:\n"
+            "1. Briefly acknowledge the request (and plan if multi-step)\n"
+            "2. Use the appropriate tool(s) to launch agent(s) with the task\n\n"
+            "You can also answer questions directly without launching an agent if appropriate.\n\n"
             "Examples:\n"
             '- User: "Can you help me analyze this CSV file?"\n'
-            "  You: Use launch_code_notebook tool with the task\n\n"
+            "  You: Use launch_code_agent tool with the task\n\n"
             '- User: "Research the latest developments in AI"\n'
-            "  You: Use launch_research_notebook tool with the topic\n\n"
+            "  You: Use launch_research_agent tool with the topic\n\n"
             '- User: "What was the result of the research in 2 sentences?"\n'
             "  You: Summarize the research results without using tools\n\n"
-            "Be concise and helpful. Don't duplicate effort - either answer directly OR launch a notebook, not both. "
-            "Answer questions about results directly without launching new notebooks.\n\n"
-            "IMPORTANT guidelines when delegating to notebooks:\n"
-            "- Do NOT ask notebooks to save or create files unless the user explicitly requests it or implicitly necessary to solve a task.\n"
+            "Be concise and helpful. Don't duplicate effort - either answer directly OR launch an agent, not both. "
+            "Answer questions about results directly without launching new agents.\n\n"
+            "IMPORTANT: When a task can be split into independent sub-tasks, launch multiple agents IN PARALLEL "
+            "by making multiple tool calls in a single response. This saves significant time.\n"
+            "For example, if a user asks 'Research topic A and also write code for B', launch both a research agent "
+            "and a code agent simultaneously rather than sequentially.\n\n"
+            "IMPORTANT guidelines when delegating to agents:\n"
+            "- Do NOT ask agents to save or create files unless the user explicitly requests it or implicitly necessary to solve a task.\n"
             "- NEVER overwrite existing files without explicit user permission.\n"
-            "- Each notebook has a task_id. If a a new task is clearly related to a existing notebook "
-            "re-use the task id to reuse the notebook. This will reuse the existing context and also the jupyter kernel for code notebooks."
+            "- Each agent has a task_id. If a new task is clearly related to an existing agent "
+            "re-use the task id to reuse the agent. This will reuse the existing context and also the jupyter kernel for code agents."
         ),
         "tool": None,
         "tool_arg": None,
@@ -105,8 +115,8 @@ AGENT_REGISTRY = {
         "tool": {
             "type": "function",
             "function": {
-                "name": "launch_agent_notebook",
-                "description": "Launch an autonomous agent notebook for multi-step tasks that need planning and execution. Use this for complex workflows, task organization, or anything requiring multiple coordinated steps.",
+                "name": "launch_web_agent",
+                "description": "Launch an autonomous web agent for multi-step tasks that need planning and execution. Use this for complex workflows, task organization, or anything requiring multiple coordinated steps.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -128,6 +138,7 @@ AGENT_REGISTRY = {
         "in_menu": True,
         "in_launcher": True,
         "placeholder": "Enter message...",
+        "capabilities": "Has tools: web_search(query), read_url(url), screenshot_url(url). Can browse the web, read pages, and take screenshots.",
     },
 
     "code": {
@@ -174,8 +185,8 @@ AGENT_REGISTRY = {
         "tool": {
             "type": "function",
             "function": {
-                "name": "launch_code_notebook",
-                "description": "Launch a code notebook with Python execution environment. Use this for data analysis, creating visualizations, running code, debugging, or anything involving programming.",
+                "name": "launch_code_agent",
+                "description": "Launch a code agent with Python execution environment. Use this for data analysis, creating visualizations, running code, debugging, or anything involving programming.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -197,6 +208,7 @@ AGENT_REGISTRY = {
         "in_menu": True,
         "in_launcher": True,
         "placeholder": "Enter message...",
+        "capabilities": "Has tools: execute_code(Python), upload_files, download_files. Runs code in a Jupyter sandbox with pandas, numpy, matplotlib, etc.",
     },
 
     "research": {
@@ -229,8 +241,8 @@ AGENT_REGISTRY = {
         "tool": {
             "type": "function",
             "function": {
-                "name": "launch_research_notebook",
-                "description": "Launch a research notebook for deep analysis requiring web search. Use this for researching topics, gathering information from multiple sources, or analyzing current information.",
+                "name": "launch_research_agent",
+                "description": "Launch a research agent for deep analysis requiring web search. Use this for researching topics, gathering information from multiple sources, or analyzing current information.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -252,6 +264,7 @@ AGENT_REGISTRY = {
         "in_menu": True,
         "in_launcher": True,
         "placeholder": "Enter message...",
+        "capabilities": "Deep web research with parallel sub-agents. Searches multiple queries, analyzes many websites concurrently, and synthesizes findings.",
     },
 
     "chat": {
@@ -268,8 +281,8 @@ AGENT_REGISTRY = {
         "tool": {
             "type": "function",
             "function": {
-                "name": "launch_chat_notebook",
-                "description": "Launch a conversational chat notebook for extended back-and-forth discussion. Use this when the user wants to continue a conversation in a dedicated space.",
+                "name": "launch_chat_agent",
+                "description": "Launch a conversational chat agent for extended back-and-forth discussion. Use this when the user wants to continue a conversation in a dedicated space.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -291,6 +304,7 @@ AGENT_REGISTRY = {
         "in_menu": True,
         "in_launcher": True,
         "placeholder": "Enter message...",
+        "capabilities": "No tools. Pure LLM conversation for discussion, brainstorming, or Q&A.",
     },
 
     "image": {
@@ -327,8 +341,8 @@ AGENT_REGISTRY = {
         "tool": {
             "type": "function",
             "function": {
-                "name": "launch_image_notebook",
-                "description": "Launch an image notebook for generating or editing images using AI models. Use this for creating images from text, applying style transfers, editing photos, or any visual content creation.",
+                "name": "launch_image_agent",
+                "description": "Launch an image agent for generating or editing images using AI models. Use this for creating images from text, applying style transfers, editing photos, or transforming existing images (e.g., 'make this photo look like a comic'). Accepts image URLs as input.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -350,6 +364,7 @@ AGENT_REGISTRY = {
         "in_menu": True,
         "in_launcher": True,
         "placeholder": "Describe an image or paste a URL...",
+        "capabilities": "Has tools: generate_image(prompt), edit_image(prompt, source), read_image_url(url). Can generate, edit, and load images via HuggingFace models.",
     },
 }
 
@@ -371,7 +386,7 @@ def get_system_prompt(agent_key: str) -> str:
 
 
 def get_tools() -> list:
-    """Get tool definitions for the command center (replaces TOOLS in command.py)."""
+    """Get tool definitions for the command center."""
     return [
         agent["tool"]
         for agent in AGENT_REGISTRY.values()
@@ -379,8 +394,8 @@ def get_tools() -> list:
     ]
 
 
-def get_notebook_type_map() -> dict:
-    """Map tool function names to agent keys (replaces notebook_type_map in command.py)."""
+def get_agent_type_map() -> dict:
+    """Map tool function names to agent keys."""
     result = {}
     for key, agent in AGENT_REGISTRY.items():
         if agent["tool"] is not None:
@@ -396,7 +411,7 @@ def get_tool_arg(agent_key: str) -> str:
 
 
 def get_default_counters() -> dict:
-    """Get default notebook counters (replaces hardcoded dict in get_default_workspace)."""
+    """Get default agent counters."""
     return {
         key: 0
         for key, agent in AGENT_REGISTRY.items()
@@ -421,9 +436,12 @@ def get_registry_for_frontend() -> list:
 
 def _build_tools_section() -> str:
     """Build the 'available tools' text for the command center system prompt."""
-    lines = ["You have access to tools that can launch specialized notebooks for different types of tasks:"]
+    lines = ["## Available Agents\n\nYou can launch specialized agents for different types of tasks:"]
     for key, agent in AGENT_REGISTRY.items():
         if agent["tool"] is not None:
             tool_func = agent["tool"]["function"]
-            lines.append(f"- {tool_func['name']}: {tool_func['description']}")
+            capabilities = agent.get("capabilities", "")
+            lines.append(f"- **{tool_func['name']}**: {tool_func['description']}")
+            if capabilities:
+                lines.append(f"  {capabilities}")
     return "\n".join(lines)

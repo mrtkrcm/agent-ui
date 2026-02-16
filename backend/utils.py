@@ -83,7 +83,7 @@ def clean_messages_for_api(messages):
     return cleaned_messages
 
 
-def run_interactive_notebook(client, model, messages, sbx, max_new_tokens=512):
+def run_stateful_code(client, model, messages, sbx, max_new_tokens=512):
     notebook = JupyterNotebook(messages)
     sbx_info = sbx.get_info()
     notebook.add_sandbox_countdown(sbx_info.started_at, sbx_info.end_at)

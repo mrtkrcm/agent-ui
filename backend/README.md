@@ -1,12 +1,12 @@
-# Productive Backend
+# AgentUI Backend
 
-Minimal FastAPI backend for Productive with streaming support and action tokens.
+Minimal FastAPI backend for AgentUI with streaming support and action tokens.
 
 ## Features
 
 - **Streaming responses**: Tokens streamed in real-time via Server-Sent Events (SSE)
 - **OpenAI-compatible**: Works with any OpenAI API-compatible endpoint
-- **Action tokens**: LLM can suggest opening specialized notebooks via `[ACTION:TYPE]` tokens
+- **Action tokens**: LLM can suggest opening specialized agents via `[ACTION:TYPE]` tokens
 - **CORS enabled**: Ready for frontend connection
 
 ## Setup
@@ -63,7 +63,7 @@ Stream chat responses with optional action tokens.
   "messages": [
     {"role": "user", "content": "Help me analyze data"}
   ],
-  "notebook_type": "command",
+  "agent_type": "command",
   "stream": true
 }
 ```
@@ -79,17 +79,17 @@ data: {"type": "done"}
 
 ### Action Tokens
 
-The LLM can suggest opening specialized notebooks by including action tokens:
+The LLM can suggest opening specialized agents by including action tokens:
 
-- `[ACTION:AGENT]` - Open Agent notebook for multi-step tasks
-- `[ACTION:CODE]` - Open Code notebook for data analysis/coding
-- `[ACTION:RESEARCH]` - Open Research notebook for research tasks
-- `[ACTION:CHAT]` - Open Chat notebook for continued conversation
+- `[ACTION:AGENT]` - Open Agent agent for multi-step tasks
+- `[ACTION:CODE]` - Open Code agent for data analysis/coding
+- `[ACTION:RESEARCH]` - Open Research agent for research tasks
+- `[ACTION:CHAT]` - Open Chat agent for continued conversation
 
 The frontend automatically:
 1. Detects action tokens in the response
 2. Removes them from display
-3. Opens the appropriate notebook
+3. Opens the appropriate agent
 
 ### `GET /health`
 
@@ -113,7 +113,7 @@ curl -X POST http://localhost:8000/api/chat/stream \
   -H "Content-Type: application/json" \
   -d '{
     "messages": [{"role": "user", "content": "Hello"}],
-    "notebook_type": "command"
+    "agent_type": "command"
   }'
 ```
 

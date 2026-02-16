@@ -1,5 +1,5 @@
 """
-Research notebook backend using DR-TULU model - model-driven deep research
+Research agent backend using DR-TULU model - model-driven deep research
 
 DR-TULU drives the research loop - it decides when to search, what to search for,
 and when it has enough information to answer.

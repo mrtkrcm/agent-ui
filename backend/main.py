@@ -46,7 +46,7 @@ logging.getLogger("e2b").setLevel(logging.WARNING)
 logging.getLogger("e2b.api").setLevel(logging.WARNING)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
-app = FastAPI(title="Productive API")
+app = FastAPI(title="AgentUI API")
 
 
 # ============================================
@@ -205,12 +205,12 @@ class Message(BaseModel):
 class FrontendContext(BaseModel):
     """Dynamic context from the frontend that can affect system prompts"""
     theme: Optional[Dict] = None  # Current theme colors {name, accent, bg, etc.}
-    open_notebooks: Optional[List[str]] = None  # List of open notebook types/names
+    open_agents: Optional[List[str]] = None  # List of open agent types/names
 
 
 class ChatRequest(BaseModel):
     messages: List[Message]
-    notebook_type: str = "command"
+    agent_type: str = "command"
     stream: bool = True
     endpoint: str  # User's configured LLM endpoint
     token: Optional[str] = None  # Optional auth token
@@ -227,7 +227,7 @@ class ChatRequest(BaseModel):
     research_sub_agent_extra_params: Optional[Dict] = None  # Extra params for research sub-agent
     research_parallel_workers: Optional[int] = None  # Number of parallel workers for research
     research_max_websites: Optional[int] = None  # Max websites to analyze per research session
-    notebook_id: Optional[str] = None  # Unique notebook/tab ID for session management
+    agent_id: Optional[str] = None  # Unique agent/tab ID for session management
     frontend_context: Optional[FrontendContext] = None  # Dynamic context from frontend
 
 
@@ -247,7 +247,7 @@ class SandboxStopRequest(BaseModel):
     session_id: str
 
 
-async def stream_code_notebook(
+async def stream_code_agent(
     messages: List[dict],
     endpoint: str,
     token: Optional[str],
@@ -258,7 +258,7 @@ async def stream_code_notebook(
     frontend_context: Optional[Dict] = None,
     extra_params: Optional[Dict] = None
 ):
-    """Handle code notebook with execution capabilities"""
+    """Handle code agent with execution capabilities"""
 
     if not E2B_AVAILABLE:
         yield f"data: {json.dumps({'type': 'error', 'content': 'E2B not available. Install with: pip install e2b-code-interpreter'})}\n\n"
@@ -279,7 +279,7 @@ async def stream_code_notebook(
         # Create OpenAI client with user's endpoint
         client = OpenAI(base_url=endpoint, api_key=token)
 
-        # Add system prompt for code notebook (with file tree and styling context)
+        # Add system prompt for code agent (with file tree and styling context)
         system_prompt = get_system_prompt("code", frontend_context)
         full_messages = [
             {"role": "system", "content": system_prompt}
@@ -365,7 +365,7 @@ async def stream_code_notebook(
             yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
 
 
-async def stream_research_notebook(
+async def stream_research_agent(
     messages: List[dict],
     endpoint: str,
     token: Optional[str],
@@ -380,7 +380,7 @@ async def stream_research_notebook(
     extra_params: Optional[Dict] = None,
     sub_agent_extra_params: Optional[Dict] = None
 ):
-    """Handle research notebook with web search"""
+    """Handle research agent with web search"""
 
     if not RESEARCH_AVAILABLE:
         yield f"data: {json.dumps({'type': 'error', 'content': 'Research dependencies not available. Install with: pip install trafilatura requests'})}\n\n"
@@ -453,7 +453,7 @@ async def stream_research_notebook(
         yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
 
 
-async def stream_command_center_notebook(
+async def stream_command_center_handler(
     messages: List[dict],
     endpoint: str,
     token: Optional[str],
@@ -461,7 +461,7 @@ async def stream_command_center_notebook(
     tab_id: str = "0",
     extra_params: Optional[Dict] = None
 ):
-    """Handle command center with tool-based notebook launching"""
+    """Handle command center with tool-based agent launching"""
 
     if not COMMAND_AVAILABLE:
         # Fallback to regular chat if command tools not available
@@ -514,7 +514,7 @@ async def stream_command_center_notebook(
         yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
 
 
-async def stream_agent_notebook(
+async def stream_web_agent(
     messages: List[dict],
     endpoint: str,
     token: Optional[str],
@@ -523,7 +523,7 @@ async def stream_agent_notebook(
     tab_id: str = "default",
     extra_params: Optional[Dict] = None
 ):
-    """Handle agent notebook with web tools (search, read, screenshot)"""
+    """Handle web agent with tools (search, read, screenshot)"""
 
     if not AGENT_AVAILABLE:
         async for chunk in stream_chat_response(messages, endpoint, token, model, "agent", tab_id, extra_params):
@@ -565,7 +565,7 @@ async def stream_agent_notebook(
         yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
 
 
-async def stream_image_notebook(
+async def stream_image_agent(
     messages: List[dict],
     endpoint: str,
     token: Optional[str],
@@ -576,7 +576,7 @@ async def stream_image_notebook(
     tab_id: str = "default",
     extra_params: Optional[Dict] = None
 ):
-    """Handle image notebook with HuggingFace image generation tools"""
+    """Handle image agent with HuggingFace image generation tools"""
 
     if not IMAGE_AVAILABLE:
         yield f"data: {json.dumps({'type': 'error', 'content': 'Image agent not available. Install with: pip install huggingface_hub Pillow'})}\n\n"
@@ -626,7 +626,7 @@ async def stream_chat_response(
     endpoint: str,
     token: Optional[str],
     model: str,
-    notebook_type: str,
+    agent_type: str,
     tab_id: str = "default",
     extra_params: Optional[Dict] = None
 ):
@@ -635,8 +635,8 @@ async def stream_chat_response(
     try:
         logger.info(f"Stream request: endpoint={endpoint}, model={model}, messages={len(messages)}, token={'yes' if token else 'no'}")
 
-        # Prepare messages with appropriate system prompt based on notebook type (with file tree)
-        system_prompt = get_system_prompt(notebook_type)
+        # Prepare messages with appropriate system prompt based on agent type (with file tree)
+        system_prompt = get_system_prompt(agent_type)
         full_messages = [
             {"role": "system", "content": system_prompt}
         ] + messages
@@ -730,7 +730,7 @@ async def stream_chat_response(
 @app.get("/api/info")
 async def api_info():
     return {
-        "message": "Productive API - LLM Proxy Server",
+        "message": "AgentUI API - LLM Proxy Server",
         "version": "1.0.0",
         "endpoints": {
             "/api/chat/stream": "POST - Proxy streaming chat to user's LLM endpoint"
@@ -794,7 +794,7 @@ async def generate_title(request: TitleRequest):
 async def chat_stream(request: ChatRequest):
     """Proxy streaming chat to user's configured LLM endpoint"""
 
-    logger.debug(f"Chat stream request: notebook_type={request.notebook_type}")
+    logger.debug(f"Chat stream request: agent_type={request.agent_type}")
 
     if not request.messages:
         raise HTTPException(status_code=400, detail="Messages are required")
@@ -806,7 +806,7 @@ async def chat_stream(request: ChatRequest):
     messages = [{"role": msg.role, "content": msg.content} for msg in request.messages]
 
     # Get tab_id for debugging
-    tab_id = request.notebook_id or "0"
+    tab_id = request.agent_id or "0"
 
     # Convert frontend_context to dict if provided
     frontend_context = request.frontend_context.model_dump() if request.frontend_context else None
@@ -820,13 +820,13 @@ async def chat_stream(request: ChatRequest):
     if not hf_token:
         hf_token = token
 
-    # Route to code execution handler for code notebooks
-    if request.notebook_type == "code":
-        # Use notebook_id as session key, fallback to "default" if not provided
-        session_id = request.notebook_id or "default"
+    # Route to code execution handler
+    if request.agent_type == "code":
+        # Use agent_id as session key, fallback to "default" if not provided
+        session_id = request.agent_id or "default"
 
         return StreamingResponse(
-            stream_code_notebook(
+            stream_code_agent(
                 messages,
                 request.endpoint,
                 token,
@@ -845,14 +845,14 @@ async def chat_stream(request: ChatRequest):
             }
         )
 
-    # Route to research handler for research notebooks
-    if request.notebook_type == "research":
+    # Route to research handler
+    if request.agent_type == "research":
         # Use sub-agent endpoint/token if provided, otherwise fall back to main
         sub_agent_endpoint = request.research_sub_agent_endpoint or request.endpoint
         sub_agent_token = request.research_sub_agent_token if request.research_sub_agent_endpoint else token
 
         return StreamingResponse(
-            stream_research_notebook(
+            stream_research_agent(
                 messages,
                 request.endpoint,
                 token,
@@ -876,9 +876,9 @@ async def chat_stream(request: ChatRequest):
         )
 
     # Route to image handler with HuggingFace tools
-    if request.notebook_type == "image":
+    if request.agent_type == "image":
         return StreamingResponse(
-            stream_image_notebook(
+            stream_image_agent(
                 messages,
                 request.endpoint,
                 token,
@@ -898,9 +898,9 @@ async def chat_stream(request: ChatRequest):
         )
 
     # Route to agent handler with web tools
-    if request.notebook_type == "agent":
+    if request.agent_type == "agent":
         return StreamingResponse(
-            stream_agent_notebook(
+            stream_web_agent(
                 messages,
                 request.endpoint,
                 token,
@@ -918,9 +918,9 @@ async def chat_stream(request: ChatRequest):
         )
 
     # Route to command center handler for command center (with tool-based launching)
-    if request.notebook_type == "command":
+    if request.agent_type == "command":
         return StreamingResponse(
-            stream_command_center_notebook(
+            stream_command_center_handler(
                 messages,
                 request.endpoint,
                 token,
@@ -936,14 +936,14 @@ async def chat_stream(request: ChatRequest):
             }
         )
 
-    # Regular chat for other notebook types (agent, chat)
+    # Regular chat for other agent types
     return StreamingResponse(
         stream_chat_response(
             messages,
             request.endpoint,
             token,
             request.model or "gpt-4",
-            request.notebook_type,
+            request.agent_type,
             tab_id,
             request.extra_params
         ),
@@ -958,7 +958,7 @@ async def chat_stream(request: ChatRequest):
 
 @app.post("/api/sandbox/start")
 async def start_sandbox(request: SandboxRequest):
-    """Start a sandbox for a code notebook session"""
+    """Start a sandbox for a code agent session"""
     session_id = request.session_id
     e2b_key = request.e2b_key
 
@@ -999,7 +999,7 @@ async def start_sandbox(request: SandboxRequest):
 
 @app.post("/api/sandbox/stop")
 async def stop_sandbox(request: SandboxStopRequest):
-    """Stop a sandbox for a code notebook session"""
+    """Stop a sandbox for a code agent session"""
     session_id = request.session_id
 
     if not session_id:
@@ -1018,7 +1018,7 @@ async def stop_sandbox(request: SandboxStopRequest):
 
 @app.post("/api/conversation/add-tool-response")
 async def add_tool_response(request: dict):
-    """Add a tool response to the conversation history when a notebook returns a result"""
+    """Add a tool response to the conversation history when an agent returns a result"""
     global CONVERSATION_HISTORY
 
     tab_id = request.get("tab_id", "0")
@@ -1056,12 +1056,19 @@ async def health():
     return {"status": "healthy"}
 
 
-# File paths - use ~/.config/productive/ by default (cross-platform standard)
+# File paths - use ~/.config/agentui/ by default (cross-platform standard)
+# Falls back to ~/.config/productive/ for backward compatibility
 # These can be overridden via command-line arguments or set_*_file functions
 def get_default_config_dir():
-    """Get the default config directory (~/.config/productive/)"""
+    """Get the default config directory (~/.config/agentui/), with fallback to ~/.config/productive/"""
     config_home = os.environ.get("XDG_CONFIG_HOME", os.path.join(os.path.expanduser("~"), ".config"))
-    return os.path.join(config_home, "productive")
+    new_dir = os.path.join(config_home, "agentui")
+    old_dir = os.path.join(config_home, "productive")
+    # Use new dir if it exists, or if old dir doesn't exist (fresh install)
+    if os.path.exists(new_dir) or not os.path.exists(old_dir):
+        return new_dir
+    # Fall back to old dir for existing installations
+    return old_dir
 
 CONFIG_DIR = get_default_config_dir()
 os.makedirs(CONFIG_DIR, exist_ok=True)
@@ -1077,7 +1084,7 @@ FILES_EXCLUDE = {
     'node_modules', '__pycache__', '.git', '.pytest_cache',
     'env', 'venv', 'env312', '.venv', 'dist', 'build',
     '.egg-info', '.tox', '.coverage', 'htmlcov',
-    'test-results', 'playwright-report'
+    'test-results', 'playwright-report', 'sessions'
 }
 
 def set_settings_file(path: str):
@@ -1110,6 +1117,9 @@ async def get_settings():
         if os.path.exists(SETTINGS_FILE):
             with open(SETTINGS_FILE, "r") as f:
                 settings = json.load(f)
+            # Migrate old "notebooks" key to "agents"
+            if "notebooks" in settings and "agents" not in settings:
+                settings["agents"] = settings.pop("notebooks")
             settings["_settingsPath"] = SETTINGS_FILE
             return settings
         else:
@@ -1329,7 +1339,7 @@ def get_default_workspace():
         "version": 1,
         "tabCounter": 1,
         "activeTabId": 0,
-        "notebookCounters": get_default_counters(),
+        "agentCounters": get_default_counters(),
         "tabs": [
             {
                 "id": 0,
@@ -1454,7 +1464,7 @@ def get_file_tree_for_prompt() -> str:
 
 
 def get_styling_context(theme: Optional[Dict] = None) -> str:
-    """Generate styling guidance for code notebooks based on current theme"""
+    """Generate styling guidance for code agents based on current theme"""
     # App style description
     style_desc = """## Visual Style Guidelines
 The application has a minimalist, technical aesthetic with clean lines and muted colors. When generating plots or visualizations:
@@ -1484,17 +1494,17 @@ Current theme: {name}
     return style_desc
 
 
-def get_system_prompt(notebook_type: str, frontend_context: Optional[Dict] = None) -> str:
-    """Get system prompt for a notebook type with dynamic context appended"""
+def get_system_prompt(agent_type: str, frontend_context: Optional[Dict] = None) -> str:
+    """Get system prompt for an agent type with dynamic context appended"""
     from agents import get_system_prompt as _get_agent_prompt
-    base_prompt = _get_agent_prompt(notebook_type) or _get_agent_prompt("command")
+    base_prompt = _get_agent_prompt(agent_type) or _get_agent_prompt("command")
     file_tree = get_file_tree_for_prompt()
 
     # Build the full prompt with context sections
     sections = [base_prompt, f"## Project Files\n{file_tree}"]
 
-    # Add styling context for code notebooks
-    if notebook_type == "code" and frontend_context:
+    # Add styling context for code agents
+    if agent_type == "code" and frontend_context:
         theme = frontend_context.get('theme') if frontend_context else None
         styling = get_styling_context(theme)
         sections.append(styling)
@@ -1542,7 +1552,7 @@ def start():
     import threading
     import uvicorn
 
-    parser = argparse.ArgumentParser(description="Productive API Server")
+    parser = argparse.ArgumentParser(description="AgentUI API Server")
     parser.add_argument("--clean", action="store_true", help="Clear workspace at startup")
     parser.add_argument("--port", type=int, default=8765, help="Port to run the server on (default: 8765)")
     parser.add_argument("--no-browser", action="store_true", help="Don't open browser automatically")
@@ -1565,7 +1575,7 @@ def start():
     os.makedirs(SESSIONS_ROOT, exist_ok=True)
 
     url = f"http://localhost:{args.port}"
-    logger.info(f"Starting Productive server...")
+    logger.info(f"Starting AgentUI server...")
     logger.info(f"Config directory: {CONFIG_DIR}")
     logger.info(f"Sessions directory: {SESSIONS_ROOT}")
     logger.info(f"Opening {url} in your browser...")

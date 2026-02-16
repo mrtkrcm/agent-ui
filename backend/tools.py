@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 # ============================================================
-# Code execution tools (used by code notebook)
+# Code execution tools (used by code agent)
 # ============================================================
 
 execute_code = {
@@ -99,7 +99,7 @@ download_files = {
 
 
 # ============================================================
-# Web tools (used by agent notebook)
+# Web tools (used by web agent)
 # ============================================================
 
 web_search = {
@@ -271,7 +271,7 @@ def execute_screenshot_url(url: str) -> Optional[str]:
 
 
 # ============================================================
-# Image tools (used by image notebook)
+# Image tools (used by image agent)
 # ============================================================
 
 generate_image = {

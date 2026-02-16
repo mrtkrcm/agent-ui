@@ -130,11 +130,11 @@ class TestChatEndpoints:
         """Test that chat fails without endpoint"""
         response = client.post("/api/chat/stream", json={
             "messages": [{"role": "user", "content": "Hello"}],
-            "notebook_type": "chat",
+            "agent_type": "chat",
             "endpoint": "",
             "token": "",
             "model": "gpt-4",
-            "notebook_id": "1"
+            "agent_id": "1"
         })
         # Should return 400 for missing endpoint
         assert response.status_code == 400
@@ -143,11 +143,11 @@ class TestChatEndpoints:
         """Test that chat requires messages"""
         response = client.post("/api/chat/stream", json={
             "messages": [],
-            "notebook_type": "chat",
+            "agent_type": "chat",
             "endpoint": "https://api.openai.com/v1",
             "token": "test",
             "model": "gpt-4",
-            "notebook_id": "1"
+            "agent_id": "1"
         })
         # Empty messages should return 400
         assert response.status_code == 400
@@ -156,11 +156,11 @@ class TestChatEndpoints:
         """Test that chat accepts frontend_context parameter"""
         response = client.post("/api/chat/stream", json={
             "messages": [{"role": "user", "content": "Hello"}],
-            "notebook_type": "code",
+            "agent_type": "code",
             "endpoint": "https://api.openai.com/v1",
             "token": "test",
             "model": "gpt-4",
-            "notebook_id": "1",
+            "agent_id": "1",
             "frontend_context": {
                 "theme": {
                     "name": "forest",
@@ -168,7 +168,7 @@ class TestChatEndpoints:
                     "bg": "#e8f5e9",
                     "border": "#1b5e20"
                 },
-                "open_notebooks": ["command", "code"]
+                "open_agents": ["command", "code"]
             }
         })
         # Request should be valid (actual streaming would fail due to invalid endpoint, but request is accepted)
@@ -185,17 +185,17 @@ class TestFrontendContextModel:
         import main
         ctx = main.FrontendContext(
             theme={"name": "forest", "accent": "#1b5e20", "bg": "#e8f5e9"},
-            open_notebooks=["command", "code"]
+            open_agents=["command", "code"]
         )
         assert ctx.theme["name"] == "forest"
-        assert ctx.open_notebooks == ["command", "code"]
+        assert ctx.open_agents == ["command", "code"]
 
     def test_frontend_context_optional_fields(self):
         """Test that FrontendContext fields are optional"""
         import main
         ctx = main.FrontendContext()
         assert ctx.theme is None
-        assert ctx.open_notebooks is None
+        assert ctx.open_agents is None
 
     def test_chat_request_with_frontend_context(self):
         """Test ChatRequest with frontend_context"""
@@ -232,7 +232,7 @@ class TestStylingContext:
         assert "#e8f5e9" in result
 
     def test_get_system_prompt_code_with_context(self):
-        """Test get_system_prompt for code notebook includes styling"""
+        """Test get_system_prompt for code agent includes styling"""
         import main
         context = {"theme": {"name": "ocean", "accent": "#00796b", "bg": "#e0f2f1"}}
         result = main.get_system_prompt("code", context)
@@ -241,11 +241,11 @@ class TestStylingContext:
         assert "#00796b" in result
 
     def test_get_system_prompt_chat_no_styling(self):
-        """Test get_system_prompt for chat notebook doesn't include styling"""
+        """Test get_system_prompt for chat agent doesn't include styling"""
         import main
         context = {"theme": {"name": "forest", "accent": "#1b5e20"}}
         result = main.get_system_prompt("chat", context)
-        # Chat notebooks should not have styling guidelines
+        # Chat agents should not have styling guidelines
         assert "Visual Style Guidelines" not in result
 
 

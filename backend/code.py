@@ -1,5 +1,5 @@
 """
-Code notebook backend - handles code execution with E2B
+Code agent backend - handles code execution with E2B
 """
 import json
 import logging

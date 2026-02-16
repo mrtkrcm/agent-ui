@@ -1,5 +1,5 @@
 """
-Image notebook backend — multimodal agent with HuggingFace image generation tools.
+Image agent backend — multimodal agent with HuggingFace image generation tools.
 
 Uses the same tool-calling loop pattern as agent.py:
   LLM call → parse tool_calls → execute → update history → repeat
@@ -221,6 +221,7 @@ def stream_image_execution(
     done = False
     image_store = {}
     image_counter = 0
+    result_sent = False
 
     while not done and turns < MAX_TURNS:
         turns += 1
@@ -368,9 +369,18 @@ def stream_image_execution(
         # Send result if found
         if result_content:
             yield {"type": "result", "content": result_content, "images": image_store}
+            result_sent = True
 
         # Signal between-turn processing
         if not done:
             yield {"type": "generating"}
+
+    # Fallback: if VLM never produced a <result> tag, synthesize one with all images
+    if not result_sent and image_store:
+        fallback_parts = []
+        for name in image_store:
+            fallback_parts.append(f"<{name}>")
+        fallback_content = "\n\n".join(fallback_parts)
+        yield {"type": "result", "content": fallback_content, "images": image_store}
 
     yield {"type": "done"}
