@@ -111,6 +111,7 @@ def stream_agent_execution(
     """
     turns = 0
     done = False
+    has_result = False
 
     while not done and turns < MAX_TURNS:
         turns += 1
@@ -252,10 +253,41 @@ def stream_agent_execution(
 
         # Send result if found
         if result_content:
+            has_result = True
             yield {"type": "result", "content": result_content}
 
         # Signal between-turn processing
         if not done:
             yield {"type": "generating"}
+
+    # If agent finished without a <result>, nudge it for one
+    if not has_result:
+        messages.append({
+            "role": "user",
+            "content": "Please provide your final answer now. Wrap it in <result> tags."
+        })
+        try:
+            call_params = {
+                "messages": messages,
+                "model": model,
+            }
+            if extra_params:
+                call_params["extra_body"] = extra_params
+            response = client.chat.completions.create(**call_params)
+            nudge_content = response.choices[0].message.content or ""
+            result_match = re.search(r'<result>(.*?)</result>', nudge_content, re.DOTALL | re.IGNORECASE)
+            if result_match:
+                result_content = result_match.group(1).strip()
+                thinking = re.sub(r'<result>.*?</result>', '', nudge_content, flags=re.DOTALL | re.IGNORECASE).strip()
+                if thinking:
+                    yield {"type": "content", "content": thinking}
+                yield {"type": "result_preview", "content": result_content}
+                yield {"type": "result", "content": result_content}
+            elif nudge_content.strip():
+                # No result tags but got content — use it as the result
+                yield {"type": "result_preview", "content": nudge_content.strip()}
+                yield {"type": "result", "content": nudge_content.strip()}
+        except Exception as e:
+            logger.warning(f"Result nudge failed: {e}")
 
     yield {"type": "done"}

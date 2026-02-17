@@ -174,11 +174,11 @@ def stream_command_center(client, model: str, messages: List[Dict], extra_params
                         "content": f"Launched {agent_type} agent with task: {initial_message}"
                     })
 
-                    # Agent launched - we're done
-                    done = True
                 else:
                     yield {"type": "error", "content": f"Unknown tool: {function_name}"}
                     return
+            # All agent launches processed — stop and let agents run
+            done = True
         else:
             # No tool calls - conversation complete
             messages.append({"role": "assistant", "content": content})

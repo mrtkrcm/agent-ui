@@ -990,7 +990,10 @@ async def start_sandbox(request: SandboxRequest):
 
         # Create new sandbox
         os.environ["E2B_API_KEY"] = e2b_key
-        SANDBOXES[session_id] = Sandbox.create(timeout=SANDBOX_TIMEOUT)
+        sbx = Sandbox.create(timeout=SANDBOX_TIMEOUT)
+        # Suppress noisy warnings (matplotlib, deprecation, etc.)
+        sbx.run_code("import warnings; warnings.filterwarnings('ignore'); import logging; logging.disable(logging.WARNING)")
+        SANDBOXES[session_id] = sbx
         return {"success": True, "message": "Sandbox started successfully"}
 
     except Exception as e:

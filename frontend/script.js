@@ -80,6 +80,12 @@ const toolCallIds = {};
 // Track agents by task_id for reuse (maps task_id -> tabId)
 const taskIdToTabId = {};
 
+// Whether command center input is blocked waiting for agents to finish
+let commandInputBlocked = false;
+
+// Count of agent launches that haven't started generating yet (handles race condition)
+let pendingAgentLaunches = 0;
+
 // Track agent counters for each type (derived from registry)
 let agentCounters = getDefaultCounters();
 
@@ -1487,11 +1493,52 @@ async function sendMessage(tabId) {
     await streamChatResponse(messages, chatContainer, agentType, tabId);
 
     // Re-enable input and mark generation as complete
-    input.disabled = false;
-    input.focus();
     setTabGenerating(tabId, false);
 
+    if (tabId === 0) {
+        // Command center: keep input blocked if launched agents are still running or pending
+        const anyChildGenerating = Object.values(timelineData).some(
+            td => td.parentTabId === 0 && td.isGenerating
+        );
+        if (anyChildGenerating || pendingAgentLaunches > 0) {
+            commandInputBlocked = true;
+        } else {
+            input.disabled = false;
+            input.focus();
+        }
+    } else {
+        input.disabled = false;
+        input.focus();
+    }
+
     // Save workspace state after message exchange completes
+    saveWorkspaceDebounced();
+}
+
+async function continueCommandCenter() {
+    // Called when all launched agents finish — re-run command center with actual results in history
+    const chatContainer = document.getElementById('messages-command');
+    const commandInput = document.getElementById('input-command');
+    if (!chatContainer) return;
+
+    setTabGenerating(0, true);
+
+    const messages = getConversationHistory(chatContainer);
+    await streamChatResponse(messages, chatContainer, 'command', 0);
+
+    setTabGenerating(0, false);
+
+    // Check if new agents were launched (recursive blocking)
+    const anyChildGenerating = Object.values(timelineData).some(
+        td => td.parentTabId === 0 && td.isGenerating
+    );
+    if (anyChildGenerating || pendingAgentLaunches > 0) {
+        commandInputBlocked = true;
+    } else if (commandInput) {
+        commandInput.disabled = false;
+        commandInput.focus();
+    }
+
     saveWorkspaceDebounced();
 }
 
@@ -2040,6 +2087,7 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
 
                     } else if (data.type === 'launch') {
                         // Tool-based agent launch from command center
+                        pendingAgentLaunches++;
                         const agentType = data.agent_type;
                         const initialMessage = data.initial_message;
                         const taskId = data.task_id;
@@ -2534,6 +2582,23 @@ function setTabGenerating(tabId, isGenerating) {
 
     // Update timeline to reflect generating state
     setTimelineGenerating(tabId, isGenerating);
+
+    // Track when a pending agent launch actually starts generating
+    if (isGenerating && pendingAgentLaunches > 0 && tabId !== 0 && timelineData[tabId]?.parentTabId === 0) {
+        pendingAgentLaunches--;
+    }
+
+    // When a child agent finishes and command center is blocked, check if all agents are done
+    if (!isGenerating && commandInputBlocked && tabId !== 0) {
+        const anyStillGenerating = Object.values(timelineData).some(
+            td => td.parentTabId === 0 && td.isGenerating
+        );
+        if (!anyStillGenerating && pendingAgentLaunches === 0) {
+            commandInputBlocked = false;
+            // Auto-continue: call command center again with agent results now in history
+            continueCommandCenter();
+        }
+    }
 }
 
 function escapeHtml(text) {

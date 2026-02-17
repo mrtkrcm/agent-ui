@@ -48,13 +48,14 @@ def parse_llm_error(error: Exception) -> dict:
     }
 
 
-def parse_execution_result(execution, max_output_length=1000):
+def parse_execution_result(execution, max_output_length=4000):
     """Parse execution result for LLM feedback"""
     output = []
 
     def truncate_if_needed(text):
         if len(text) > max_output_length:
-            return text[:max_output_length] + f"\n[Output truncated - {len(text)} chars total]"
+            half = max_output_length // 2
+            return text[:half] + f"\n\n[... truncated {len(text) - max_output_length} of {len(text)} chars ...]\n\n" + text[-half:]
         return text
 
     # Check for images/plots
@@ -224,6 +225,7 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
     done = False
     figure_counter = 0  # Track figure numbers
     figure_data = {}  # Store figure data by name for result rendering
+    has_result = False
 
     while not done and turns < MAX_TURNS:
         turns += 1
@@ -546,11 +548,41 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
 
         # If we found a result tag, send it with figure data
         if result_content:
+            has_result = True
             yield {"type": "result", "content": result_content, "figures": figure_data}
 
         # Yield generating state between turns
         if not done:
             yield {"type": "generating"}
+
+    # If agent finished without a <result>, nudge it for one
+    if not has_result:
+        messages.append({
+            "role": "user",
+            "content": "Please provide your final answer now. Wrap it in <result> tags."
+        })
+        try:
+            call_params = {
+                "messages": messages,
+                "model": model,
+            }
+            if extra_params:
+                call_params["extra_body"] = extra_params
+            response = client.chat.completions.create(**call_params)
+            nudge_content = response.choices[0].message.content or ""
+            result_match = re.search(r'<result>(.*?)</result>', nudge_content, re.DOTALL | re.IGNORECASE)
+            if result_match:
+                result_content = result_match.group(1).strip()
+                thinking = re.sub(r'<result>.*?</result>', '', nudge_content, flags=re.DOTALL | re.IGNORECASE).strip()
+                if thinking:
+                    yield {"type": "content", "content": thinking}
+                yield {"type": "result_preview", "content": result_content, "figures": figure_data}
+                yield {"type": "result", "content": result_content, "figures": figure_data}
+            elif nudge_content.strip():
+                yield {"type": "result_preview", "content": nudge_content.strip(), "figures": figure_data}
+                yield {"type": "result", "content": nudge_content.strip(), "figures": figure_data}
+        except Exception as e:
+            logger.warning(f"Result nudge failed: {e}")
 
     # Send done signal
     yield {"type": "done"}
