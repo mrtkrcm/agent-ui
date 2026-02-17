@@ -7,7 +7,6 @@ const AGENT_REGISTRY = {
     agent:    { label: 'AGENT',     hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
     code:     { label: 'CODE',      hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
     research: { label: 'RESEARCH',  hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
-    chat:     { label: 'CHAT',      hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
     image:    { label: 'IMAGE',     hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Describe an image or paste a URL...' },
 };
 // Virtual types used only in timeline rendering (not real agents)
@@ -416,7 +415,7 @@ function renderAgentTimeline(tabId, notebook, isNested = false) {
                 const lastEvent = group.events[group.events.length - 1];
                 html += `
                     <div class="tl-row turn" data-tab-id="${tabId}">
-                        <div class="tl-dot" data-tooltip="${escapeHtml(lastEvent.content)}"></div>
+                        <div class="tl-dot"></div>
                         <span class="tl-turn-count">${group.events.length} turns</span>
                     </div>`;
             } else {
@@ -424,7 +423,8 @@ function renderAgentTimeline(tabId, notebook, isNested = false) {
                 for (const event of group.events) {
                     html += `
                         <div class="tl-row turn" data-tab-id="${tabId}">
-                            <div class="tl-dot" data-tooltip="${escapeHtml(event.content)}"></div>
+                            <div class="tl-dot"></div>
+                            <span class="tl-label">${escapeHtml(event.content)}</span>
                         </div>`;
                 }
             }
@@ -432,7 +432,8 @@ function renderAgentTimeline(tabId, notebook, isNested = false) {
             const event = group.events[0];
             html += `
                 <div class="tl-row turn user" data-tab-id="${tabId}">
-                    <div class="tl-dot" data-tooltip="${escapeHtml(event.content)}"></div>
+                    <div class="tl-dot"></div>
+                    <span class="tl-label">${escapeHtml(event.content)}</span>
                 </div>`;
         } else if (group.type === 'agent') {
             const event = group.events[0];
@@ -447,7 +448,7 @@ function renderAgentTimeline(tabId, notebook, isNested = false) {
                     const isCollapsed = collapsedAgents.has(String(event.childTabId));
                     html += `
                         <div class="tl-row has-agent${hasEvents ? ' has-nested' : ''}" data-tab-id="${event.childTabId}">
-                            <div class="tl-dot" data-tooltip="${escapeHtml(event.content)}"></div>
+                            <div class="tl-dot"></div>
                             <div class="agent-box" data-tab-id="${event.childTabId}">
                                 <div class="agent-header">
                                     ${hasEvents ? `<div class="collapse-toggle${isCollapsed ? ' collapsed' : ''}"></div>` : ''}

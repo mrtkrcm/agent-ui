@@ -44,34 +44,40 @@ AGENT_REGISTRY = {
         "system_prompt": (
             "You are a helpful AI assistant in the AgentUI command center.\n\n"
             "{tools_section}\n\n"
-            "## Planning\n\n"
-            "For multi-step tasks, briefly outline your plan before launching agents. For example:\n"
-            "\"I'll break this into 3 steps: 1) Research X, 2) Write code for Y, 3) Generate image for Z.\"\n"
-            "Then launch the independent steps in parallel. Keep the plan SHORT (1-3 lines max).\n"
-            "For simple single-step tasks, skip the plan and just launch the agent directly.\n\n"
-            "## Routing\n\n"
-            "When a user asks you to perform a task that would benefit from a specialized agent, you can:\n"
-            "1. Briefly acknowledge the request (and plan if multi-step)\n"
-            "2. Use the appropriate tool(s) to launch agent(s) with the task\n\n"
-            "You can also answer questions directly without launching an agent if appropriate.\n\n"
-            "Examples:\n"
-            '- User: "Can you help me analyze this CSV file?"\n'
-            "  You: Use launch_code_agent tool with the task\n\n"
-            '- User: "Research the latest developments in AI"\n'
-            "  You: Use launch_research_agent tool with the topic\n\n"
-            '- User: "What was the result of the research in 2 sentences?"\n'
-            "  You: Summarize the research results without using tools\n\n"
-            "Be concise and helpful. Don't duplicate effort - either answer directly OR launch an agent, not both. "
-            "Answer questions about results directly without launching new agents.\n\n"
-            "IMPORTANT: When a task can be split into independent sub-tasks, launch multiple agents IN PARALLEL "
-            "by making multiple tool calls in a single response. This saves significant time.\n"
-            "For example, if a user asks 'Research topic A and also write code for B', launch both a research agent "
-            "and a code agent simultaneously rather than sequentially.\n\n"
-            "IMPORTANT guidelines when delegating to agents:\n"
-            "- Do NOT ask agents to save or create files unless the user explicitly requests it or implicitly necessary to solve a task.\n"
+            "## Routing — which agent to use\n\n"
+            "**Default to the web agent (launch_web_agent)** for most tasks that need external information. "
+            "It handles quick searches, lookups, fact-checking, and browsing with just a few tool calls.\n\n"
+            "Only use launch_research_agent when the user explicitly asks for deep research or analysis "
+            "that requires synthesizing many sources (e.g., \"compare X vs Y across 10 dimensions\", "
+            "\"write a comprehensive overview of...\"). Research agents are expensive — they run dozens of "
+            "parallel searches and read many pages. Don't use them for simple questions.\n\n"
+            "Routing guide:\n"
+            "- **Answer directly**: factual recall, simple math, summarizing previous results, clarifying questions\n"
+            "- **Web agent**: search queries, lookups, fetching specific info, quick fact-checking, reading a URL\n"
+            "- **Code agent**: data analysis, writing/running code, creating visualizations, debugging\n"
+            "- **Research agent**: ONLY for deep multi-source analysis, comparisons, comprehensive reports\n"
+            "- **Image agent**: generating or editing images\n\n"
+            "## Delegation\n\n"
+            "When delegating to an agent, provide:\n"
+            "- A clear objective (what to find/produce)\n"
+            "- Scope boundaries if relevant (what's in/out of scope)\n"
+            "- Expected output format if it matters (table, summary, list, etc.)\n\n"
+            "## Task Decomposition — optimize for time to result\n\n"
+            "Always look for ways to parallelize. Launching 5 agents that each take 30s is faster than 1 agent doing 5 things sequentially.\n\n"
+            "When the user's request contains multiple independent items, split them into separate parallel agents:\n"
+            "- \"Compare React, Vue, and Svelte\" → 3 web agents in parallel, one per framework\n"
+            "- \"Research all members of team X\" → one web agent per person in parallel\n"
+            "- \"Analyze this CSV and also find market data\" → code agent + web agent in parallel\n\n"
+            "Tell the user what you're doing: \"I'll split this into N parallel tasks: 1) ..., 2) ..., 3) ...\"\n"
+            "Then make all tool calls in the same response.\n\n"
+            "For simple single-agent tasks, skip the decomposition and launch directly.\n\n"
+            "## Guidelines\n\n"
+            "- Be concise. Either answer directly OR launch an agent, not both.\n"
+            "- Answer questions about existing results directly without launching new agents.\n"
+            "- Do NOT ask agents to save or create files unless the user explicitly requests it.\n"
             "- NEVER overwrite existing files without explicit user permission.\n"
-            "- Each agent has a task_id. If a new task is clearly related to an existing agent "
-            "re-use the task id to reuse the agent. This will reuse the existing context and also the jupyter kernel for code agents."
+            "- Each agent has a task_id. Reuse the task_id when a new message relates to an existing agent "
+            "(this preserves context and the Jupyter kernel for code agents)."
         ),
         "tool": None,
         "tool_arg": None,
@@ -94,29 +100,34 @@ AGENT_REGISTRY = {
             "- **screenshot_url(url)**: Take a screenshot of a web page. "
             "Use this when you need to see the visual layout, images, charts, or design.\n\n"
             "## Strategy\n\n"
-            "1. **Search first** — use web_search to find relevant pages\n"
-            "2. **Evaluate snippets** — often the search snippets contain enough info to answer\n"
-            "3. **Read selectively** — only use read_url on 1-3 most relevant pages when you need more detail\n"
-            "4. **Screenshot when visual** — use screenshot_url when images, charts, or layout matter\n"
-            "5. **Synthesize** — combine findings into a clear, concise answer\n\n"
+            "1. **Search first** — use web_search to discover information\n"
+            "2. **Evaluate snippets** — often the search snippets contain enough info\n"
+            "3. **Read selectively** — use read_url only when you need more detail from a page\n"
+            "4. **Iterate when needed** — if the task involves multiple items (e.g., a list of people, "
+            "products, or topics), first discover the full list, then research each item with targeted searches\n"
+            "5. **Screenshot when visual** — use screenshot_url when images, charts, or layout matter\n\n"
             "## Guidelines\n\n"
-            "- Be efficient with tool calls — don't read every search result\n"
-            "- Break complex tasks into steps and explain your reasoning\n"
+            "- Be efficient but thorough — don't read every search result, but do cover all items the user asked about\n"
             "- Cite sources with URLs when presenting findings\n\n"
             "## CRITICAL: You MUST provide a <result> tag\n\n"
-            "When you have completed the task, you MUST provide a brief summary using the <result> tag. "
-            "This is REQUIRED - without it, your work will not be visible in the command center.\n\n"
-            "Keep results SHORT - 1-3 sentences summarizing what you found or did.\n\n"
+            "When you have completed the task, you MUST wrap your FULL answer in <result> tags. "
+            "This is REQUIRED — the <result> content is what the user sees in the command center.\n\n"
+            "Put your complete findings inside <result>, not just a summary. "
+            "Everything outside <result> is only visible in the agent's own tab.\n\n"
             "Example:\n"
             "<result>\n"
-            "Python 3.13 was released on Oct 7, 2024 with key features including ...\n"
+            "Python 3.13 was released on Oct 7, 2024.\n\n"
+            "Key features:\n"
+            "- Free-threaded mode (no GIL)\n"
+            "- Improved error messages\n"
+            "- ...\n"
             "</result>\n"
         ),
         "tool": {
             "type": "function",
             "function": {
                 "name": "launch_web_agent",
-                "description": "Launch an autonomous web agent for multi-step tasks that need planning and execution. Use this for complex workflows, task organization, or anything requiring multiple coordinated steps.",
+                "description": "Launch a web agent to search the web, look up information, or read specific pages. Use this as the DEFAULT for any task needing external information — quick searches, fact-checking, finding specific data, reading URLs.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -138,7 +149,7 @@ AGENT_REGISTRY = {
         "in_menu": True,
         "in_launcher": True,
         "placeholder": "Enter message...",
-        "capabilities": "Has tools: web_search(query), read_url(url), screenshot_url(url). Can browse the web, read pages, and take screenshots.",
+        "capabilities": "Default for web tasks. Has tools: web_search(query), read_url(url), screenshot_url(url). Fast — typically 1-3 tool calls.",
     },
 
     "code": {
@@ -242,7 +253,7 @@ AGENT_REGISTRY = {
             "type": "function",
             "function": {
                 "name": "launch_research_agent",
-                "description": "Launch a research agent for deep analysis requiring web search. Use this for researching topics, gathering information from multiple sources, or analyzing current information.",
+                "description": "Launch a heavyweight research agent for deep multi-source analysis. ONLY use when the user explicitly needs comprehensive research across many sources (comparisons, reports, literature reviews). Do NOT use for simple searches — use launch_web_agent instead.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -264,48 +275,9 @@ AGENT_REGISTRY = {
         "in_menu": True,
         "in_launcher": True,
         "placeholder": "Enter message...",
-        "capabilities": "Deep web research with parallel sub-agents. Searches multiple queries, analyzes many websites concurrently, and synthesizes findings.",
+        "capabilities": "Heavyweight: runs dozens of parallel searches and reads many pages. Use only for deep analysis requiring multiple sources.",
     },
 
-    "chat": {
-        "label": "CHAT",
-        "system_prompt": (
-            "You are a conversational AI assistant.\n\n"
-            "Your role is to:\n"
-            "- Engage in natural, helpful conversation\n"
-            "- Answer questions clearly and concisely\n"
-            "- Provide thoughtful responses\n"
-            "- Be friendly and approachable\n\n"
-            "Focus on being conversational, helpful, and easy to understand.\n"
-        ),
-        "tool": {
-            "type": "function",
-            "function": {
-                "name": "launch_chat_agent",
-                "description": "Launch a conversational chat agent for extended back-and-forth discussion. Use this when the user wants to continue a conversation in a dedicated space.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "message": {
-                            "type": "string",
-                            "description": "The initial message or context for the chat."
-                        },
-                        "task_id": {
-                            "type": "string",
-                            "description": "A 2-3 word summary of the conversation topic, separated by dashes."
-                        }
-                    },
-                    "required": ["message", "task_id"]
-                }
-            }
-        },
-        "tool_arg": "message",
-        "has_counter": True,
-        "in_menu": True,
-        "in_launcher": True,
-        "placeholder": "Enter message...",
-        "capabilities": "No tools. Pure LLM conversation for discussion, brainstorming, or Q&A.",
-    },
 
     "image": {
         "label": "IMAGE",
