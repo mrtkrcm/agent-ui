@@ -135,7 +135,7 @@ function resetLocalState() {
 }
 
 // Add event to timeline
-function addTimelineEvent(tabId, eventType, content, childTabId = null) {
+function addTimelineEvent(tabId, eventType, content, childTabId = null, meta = null) {
     if (!timelineData[tabId]) {
         timelineData[tabId] = { type: 'unknown', title: 'Unknown', events: [], parentTabId: null, isGenerating: false };
     }
@@ -147,6 +147,7 @@ function addTimelineEvent(tabId, eventType, content, childTabId = null) {
         type: eventType,  // 'user', 'assistant', or 'agent'
         content: preview,
         childTabId: childTabId,
+        meta: meta,  // optional: { tag: 'SEARCH' } for tool-like entries
         timestamp: Date.now()
     });
 
@@ -421,11 +422,19 @@ function renderAgentTimeline(tabId, notebook, isNested = false) {
             } else {
                 // Expanded or single: render each dot individually
                 for (const event of group.events) {
-                    html += `
+                    if (event.meta?.tag) {
+                        html += `
+                        <div class="tl-row turn" data-tab-id="${tabId}">
+                            <div class="tl-dot"></div>
+                            <div class="tl-tool"><span class="tl-tool-tag">${event.meta.tag}</span>${event.content ? `<span class="tl-tool-text">${escapeHtml(event.content)}</span>` : ''}</div>
+                        </div>`;
+                    } else {
+                        html += `
                         <div class="tl-row turn" data-tab-id="${tabId}">
                             <div class="tl-dot"></div>
                             <span class="tl-label">${escapeHtml(event.content)}</span>
                         </div>`;
+                    }
                 }
             }
         } else if (group.type === 'user') {
@@ -1700,6 +1709,15 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
         let currentMessageEl = null;
         let progressHidden = false;
 
+        // Flush any accumulated assistant text to the timeline
+        // Call before adding tool/code/report timeline events to preserve ordering
+        function flushResponseToTimeline() {
+            if (fullResponse && tabId !== undefined) {
+                addTimelineEvent(tabId, 'assistant', fullResponse);
+                fullResponse = '';
+            }
+        }
+
         while (true) {
             const { done, value } = await reader.read();
             if (done) break;
@@ -1736,28 +1754,31 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
 
                     } else if (data.type === 'code_start') {
                         // Code cell starting execution - show with spinner
+                        flushResponseToTimeline();
                         createCodeCell(chatContainer, data.code, null, false, true);
                         currentMessageEl = null;
                         scrollChatToBottom(chatContainer);
                         // Add to timeline - show code snippet preview
                         const codePreview = data.code ? data.code.split('\n')[0] : 'code execution';
-                        addTimelineEvent(tabId, 'assistant', `[code] ${codePreview}`);
+                        addTimelineEvent(tabId, 'assistant', codePreview, null, { tag: 'CODE' });
 
                     } else if (data.type === 'upload') {
                         // File upload notification
+                        flushResponseToTimeline();
                         createUploadMessage(chatContainer, data.paths, data.output);
                         currentMessageEl = null;
                         scrollChatToBottom(chatContainer);
                         // Add to timeline
-                        addTimelineEvent(tabId, 'assistant', `[upload] ${data.paths?.join(', ') || 'files'}`);
+                        addTimelineEvent(tabId, 'assistant', data.paths?.join(', ') || 'files', null, { tag: 'UPLOAD' });
 
                     } else if (data.type === 'download') {
                         // File download notification
+                        flushResponseToTimeline();
                         createDownloadMessage(chatContainer, data.paths, data.output);
                         currentMessageEl = null;
                         scrollChatToBottom(chatContainer);
                         // Add to timeline
-                        addTimelineEvent(tabId, 'assistant', `[download] ${data.paths?.join(', ') || 'files'}`);
+                        addTimelineEvent(tabId, 'assistant', data.paths?.join(', ') || 'files', null, { tag: 'DOWNLOAD' });
 
                     } else if (data.type === 'generating') {
                         // Still generating - no action needed
@@ -1768,6 +1789,7 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
 
                     } else if (data.type === 'result_preview') {
                         // Show result preview
+                        flushResponseToTimeline();
                         // Replace <figure_x> tags with placeholders BEFORE markdown processing
                         let previewContent = data.content;
                         const figurePlaceholders = {};
@@ -1829,8 +1851,8 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         scrollChatToBottom(chatContainer);
                         // Add report dot to parent research timeline
                         const figCount = data.figures ? Object.keys(data.figures).length : 0;
-                        const reportLabel = figCount > 0 ? `[report] with ${figCount} figures` : '[report]';
-                        addTimelineEvent(tabId, 'assistant', reportLabel);
+                        const reportDesc = figCount > 0 ? `${figCount} figures` : (data.content?.replace(/<[^>]+>/g, '').trim().substring(0, 60) || 'done');
+                        addTimelineEvent(tabId, 'assistant', reportDesc, null, { tag: 'REPORT' });
 
                     } else if (data.type === 'status') {
                         // Research status update
@@ -1892,15 +1914,16 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
 
                     } else if (data.type === 'report') {
                         // Final research report
+                        flushResponseToTimeline();
                         createReportMessage(chatContainer, data.content, data.sources_count, data.websites_visited);
                         scrollChatToBottom(chatContainer);
                         // Add to timeline
-                        addTimelineEvent(tabId, 'assistant', `[report] ${data.sources_count || 0} sources, ${data.websites_visited || 0} sites`);
+                        addTimelineEvent(tabId, 'assistant', `${data.sources_count || 0} sources, ${data.websites_visited || 0} sites`, null, { tag: 'REPORT' });
 
                     } else if (data.type === 'tool_start') {
                         // Agent tool execution starting — create a tool-cell box (like code cells)
+                        flushResponseToTimeline();
                         currentMessageEl = null;
-                        fullResponse = '';
 
                         const toolLabels = {
                             'web_search': 'SEARCH',
@@ -1943,7 +1966,7 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         `;
                         chatContainer.appendChild(toolCell);
                         scrollChatToBottom(chatContainer);
-                        addTimelineEvent(tabId, 'assistant', `[${data.tool}] ${description}`);
+                        addTimelineEvent(tabId, 'assistant', description, null, { tag: label });
 
                     } else if (data.type === 'tool_result') {
                         // Agent tool result — populate the last tool-cell with output

@@ -495,6 +495,56 @@ body {
     max-width: 140px;
 }
 
+/* Tool tag widget — colored label + description */
+.tl-tool {
+    position: absolute;
+    left: -6px;
+    top: -6px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 150px;
+}
+
+.tl-tool-tag {
+    font-size: 6px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+    background: var(--theme-accent);
+    color: var(--bg-primary);
+    padding: 1px 4px;
+    border-radius: 0;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.tl-tool-text {
+    font-size: 8px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+
+/* On hover: show popup with full text for tool entries */
+.tl-row.turn:hover .tl-tool {
+    z-index: 10;
+    max-width: 180px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-primary);
+    border-radius: 3px;
+    padding: 3px 6px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.12);
+}
+
+.tl-row.turn:hover .tl-tool-text {
+    white-space: normal;
+    word-break: break-word;
+    overflow: visible;
+    color: var(--text-primary);
+}
+
 /* On hover: show popup with full text */
 .tl-row.turn:hover .tl-label {
     z-index: 10;
