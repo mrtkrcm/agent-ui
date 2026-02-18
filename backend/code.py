@@ -187,16 +187,14 @@ def download_files_from_sandbox(sbx: Sandbox, files: List[Dict], files_root: str
             continue
 
         try:
-            # Read file content from sandbox
-            content = sbx.files.read(sandbox_path)
+            # Read file content from sandbox (use bytes for binary files)
+            content = sbx.files.read(sandbox_path, format='bytes')
 
             # Create parent directories if needed
             os.makedirs(os.path.dirname(local_path), exist_ok=True)
 
             # Write to local file
-            # Content from e2b can be bytes or string
-            mode = 'wb' if isinstance(content, bytes) else 'w'
-            with open(local_path, mode) as f:
+            with open(local_path, 'wb') as f:
                 f.write(content)
 
             results.append(f"Downloaded: {sandbox_path} -> {local_rel_path}")

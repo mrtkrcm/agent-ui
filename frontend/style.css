@@ -737,6 +737,10 @@ body {
     display: none;
 }
 
+.tl-nested.collapsed {
+    padding-bottom: 6px;
+}
+
 .tl-nested.collapsed .tl {
     --line-height: 0 !important;
     --line-top: 0 !important;
@@ -1369,21 +1373,24 @@ pre code [class*="token"] {
     transform: translateY(1px);
 }
 
-/* Scrollbar styling */
-.agent-interface > .agent-body::-webkit-scrollbar,
-.tab-content::-webkit-scrollbar {
+/* Scrollbar styling — global */
+*::-webkit-scrollbar {
     width: 6px;
+    height: 6px;
 }
 
-.agent-interface > .agent-body::-webkit-scrollbar-track,
-.tab-content::-webkit-scrollbar-track {
+*::-webkit-scrollbar-track {
     background: var(--bg-secondary);
+    border-left: 1px solid var(--border-primary);
 }
 
-.agent-interface > .agent-body::-webkit-scrollbar-thumb,
-.tab-content::-webkit-scrollbar-thumb {
-    background: var(--border-primary);
-    border-radius: 3px;
+*::-webkit-scrollbar-thumb {
+    background: var(--text-muted);
+    border-radius: 0;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+    background: var(--text-secondary);
 }
 
 /* Settings Interface */

@@ -2879,6 +2879,28 @@ function restoreTabMessages(tabData) {
                     chatContainer.appendChild(codeCell);
                     break;
 
+                case 'tool-call':
+                    // Restore hidden tool-call element for getConversationHistory()
+                    const tcMsg = document.createElement('div');
+                    tcMsg.className = 'message assistant';
+                    tcMsg.style.display = 'none';
+                    tcMsg.setAttribute('data-tool-call', JSON.stringify(msg.data));
+                    chatContainer.appendChild(tcMsg);
+                    break;
+
+                case 'tool-cell':
+                    const toolCell = document.createElement('div');
+                    toolCell.className = 'tool-cell';
+                    toolCell.setAttribute('data-tool-name', msg.toolName || '');
+                    let toolCellHtml = `<div class="tool-cell-label"><span>${escapeHtml(msg.label || '')}</span></div>`;
+                    toolCellHtml += `<div class="tool-cell-input">${escapeHtml(msg.input || '')}</div>`;
+                    if (msg.outputHtml) {
+                        toolCellHtml += `<div class="tool-cell-output">${msg.outputHtml}</div>`;
+                    }
+                    toolCell.innerHTML = toolCellHtml;
+                    chatContainer.appendChild(toolCell);
+                    break;
+
                 case 'result-preview':
                     const preview = renderResultPreview(msg);
                     chatContainer.appendChild(preview);
@@ -2933,6 +2955,13 @@ function restoreTabMessages(tabData) {
                     }
                     break;
             }
+        } else if (msg.role === 'tool' && msg.type === 'tool-response') {
+            // Restore hidden tool-response element for getConversationHistory()
+            const trMsg = document.createElement('div');
+            trMsg.className = 'message tool';
+            trMsg.style.display = 'none';
+            trMsg.setAttribute('data-tool-response', JSON.stringify(msg.data));
+            chatContainer.appendChild(trMsg);
         }
     }
 }
@@ -3166,6 +3195,30 @@ function serializeTab(tabId, type) {
             continue;
         }
 
+        // Tool-call message (hidden, used for LLM conversation history)
+        if (child.classList.contains('message') && child.hasAttribute('data-tool-call')) {
+            try {
+                tabData.messages.push({
+                    role: 'assistant',
+                    type: 'tool-call',
+                    data: JSON.parse(child.getAttribute('data-tool-call'))
+                });
+            } catch (e) { /* skip unparseable */ }
+            continue;
+        }
+
+        // Tool-response message (hidden, used for LLM conversation history)
+        if (child.classList.contains('message') && (child.hasAttribute('data-tool-response') || child.classList.contains('tool'))) {
+            try {
+                tabData.messages.push({
+                    role: 'tool',
+                    type: 'tool-response',
+                    data: JSON.parse(child.getAttribute('data-tool-response'))
+                });
+            } catch (e) { /* skip unparseable */ }
+            continue;
+        }
+
         // Assistant message (with .message-content inside)
         if (child.classList.contains('message') && child.classList.contains('assistant')) {
             const messageContent = child.querySelector('.message-content');
@@ -3241,6 +3294,23 @@ function serializeTab(tabId, type) {
                 outputHtml: outputEl?.innerHTML || '',
                 isError: outputEl?.classList.contains('error') || false,
                 images: images
+            });
+            continue;
+        }
+
+        // Tool cell (web agent / image agent tool calls)
+        if (child.classList.contains('tool-cell')) {
+            const labelEl = child.querySelector('.tool-cell-label span');
+            const inputEl = child.querySelector('.tool-cell-input');
+            const outputEl = child.querySelector('.tool-cell-output');
+
+            tabData.messages.push({
+                role: 'assistant',
+                type: 'tool-cell',
+                toolName: child.getAttribute('data-tool-name') || '',
+                label: labelEl?.textContent || '',
+                input: inputEl?.textContent || '',
+                outputHtml: outputEl?.innerHTML || '',
             });
             continue;
         }
