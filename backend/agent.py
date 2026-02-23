@@ -11,13 +11,13 @@ import time
 from typing import List, Dict, Optional
 
 from tools import (
-    web_search, read_url, screenshot_url,
-    execute_web_search, execute_read_url, execute_screenshot_url,
+    web_search, read_url,
+    execute_web_search, execute_read_url,
 )
 
 logger = logging.getLogger(__name__)
 
-TOOLS = [web_search, read_url, screenshot_url]
+TOOLS = [web_search, read_url]
 
 MAX_TURNS = 20
 MAX_RETRIES = 3
@@ -63,7 +63,8 @@ def execute_tool(tool_name: str, args: dict, serper_key: str) -> dict:
 
     elif tool_name == "read_url":
         url = args.get("url", "")
-        content = execute_read_url(url)
+        chunk = args.get("chunk", 0)
+        content = execute_read_url(url, chunk=chunk)
         return {
             "content": content,
             "display": {"type": "page", "url": url, "length": len(content), "markdown": content}

@@ -129,13 +129,18 @@ read_url = {
     "type": "function",
     "function": {
         "name": "read_url",
-        "description": "Fetch a web page and extract its main content as clean markdown. Includes text, headings, links, and image references. Use this when you need detailed content from a specific page.",
+        "description": "Fetch a web page and extract its main content as clean markdown. Returns content in chunks of ~10,000 characters. If the page is longer than one chunk, the response will indicate the total number of chunks — call again with a higher chunk number to continue reading.",
         "parameters": {
             "type": "object",
             "properties": {
                 "url": {
                     "type": "string",
                     "description": "The URL to read"
+                },
+                "chunk": {
+                    "type": "integer",
+                    "description": "Which chunk to read (0-indexed, default: 0). Use this to continue reading a long page.",
+                    "default": 0
                 }
             },
             "required": ["url"]
@@ -197,8 +202,12 @@ def execute_web_search(query: str, serper_key: str, num_results: int = 5) -> str
         return json.dumps({"error": str(e)})
 
 
-def execute_read_url(url: str) -> str:
-    """Fetch URL and extract main content as markdown with images."""
+_CHUNK_SIZE = 10_000
+_read_url_cache: Dict[str, str] = {}  # url -> full markdown content
+
+
+def _fetch_and_parse_url(url: str) -> str:
+    """Fetch URL and extract main content as markdown with images. Returns full content."""
     try:
         from readability import Document
         from markdownify import markdownify
@@ -223,9 +232,6 @@ def execute_read_url(url: str) -> str:
         md = markdownify(content_html, strip=["script", "style"])
 
         # Resolve relative image URLs to absolute
-        parsed_base = urlparse(url)
-        base_url = f"{parsed_base.scheme}://{parsed_base.netloc}"
-
         def resolve_url(match):
             img_url = match.group(2)
             if img_url.startswith(("http://", "https://", "data:")):
@@ -239,15 +245,39 @@ def execute_read_url(url: str) -> str:
         # Clean up excessive whitespace
         md = re.sub(r'\n{3,}', '\n\n', md).strip()
 
-        # Truncate if very long
-        max_len = 15000
-        if len(md) > max_len:
-            md = md[:max_len] + f"\n\n[Content truncated - {len(md)} chars total]"
-
         return f"# {title}\n\n{md}" if title else md
     except Exception as e:
         logger.error(f"Read URL error for {url}: {e}")
         return f"Error reading {url}: {str(e)}"
+
+
+def execute_read_url(url: str, chunk: int = 0) -> str:
+    """Fetch URL and return a specific chunk (0-indexed) of the content."""
+    # Use cache if available, otherwise fetch
+    if url in _read_url_cache:
+        full_content = _read_url_cache[url]
+    else:
+        full_content = _fetch_and_parse_url(url)
+        _read_url_cache[url] = full_content
+
+    # If it's an error message, return directly
+    if full_content.startswith("Error"):
+        return full_content
+
+    total_len = len(full_content)
+    total_chunks = max(1, -(-total_len // _CHUNK_SIZE))  # ceil division
+    chunk = max(0, min(chunk, total_chunks - 1))
+
+    # Single chunk — return as-is
+    if total_chunks == 1:
+        return full_content
+
+    # Extract the requested chunk
+    start = chunk * _CHUNK_SIZE
+    end = start + _CHUNK_SIZE
+    chunk_content = full_content[start:end]
+
+    return f"{chunk_content}\n\n[Chunk {chunk}/{total_chunks - 1} | Chars {start}-{min(end, total_len)} of {total_len} total]"
 
 
 def execute_screenshot_url(url: str) -> Optional[str]:

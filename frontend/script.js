@@ -149,15 +149,18 @@ function addTimelineEvent(tabId, eventType, content, childTabId = null, meta = n
     // Truncate content for preview (first 80 chars)
     const preview = content.length > 80 ? content.substring(0, 80) + '...' : content;
 
+    const eventIndex = timelineData[tabId].events.length;
     timelineData[tabId].events.push({
         type: eventType,  // 'user', 'assistant', or 'agent'
         content: preview,
         childTabId: childTabId,
         meta: meta,  // optional: { tag: 'SEARCH' } for tool-like entries
-        timestamp: Date.now()
+        timestamp: Date.now(),
+        index: eventIndex,
     });
 
     renderTimeline();
+    return eventIndex;
 }
 
 // Register a new agent in timeline
@@ -329,6 +332,7 @@ function renderTimeline() {
             if (!e.target.closest('.collapse-toggle')) {
                 const clickTabId = parseInt(row.dataset.tabId);
                 openOrSwitchToTab(clickTabId);
+                scrollToTimelineEvent(clickTabId, row.dataset.eventIndex);
             }
         });
     });
@@ -418,10 +422,10 @@ function renderAgentTimeline(tabId, notebook, isNested = false) {
     for (const group of groups) {
         if (group.type === 'assistant') {
             if (!showAllTurns && group.events.length > 1) {
-                // Collapsed: single summary dot with turn count label
-                const lastEvent = group.events[group.events.length - 1];
+                // Collapsed: single summary dot with turn count label — use first event's index
+                const firstEvent = group.events[0];
                 html += `
-                    <div class="tl-row turn" data-tab-id="${tabId}">
+                    <div class="tl-row turn" data-tab-id="${tabId}" data-event-index="${firstEvent.index}">
                         <div class="tl-dot"></div>
                         <span class="tl-turn-count">${group.events.length} turns</span>
                     </div>`;
@@ -430,13 +434,13 @@ function renderAgentTimeline(tabId, notebook, isNested = false) {
                 for (const event of group.events) {
                     if (event.meta?.tag) {
                         html += `
-                        <div class="tl-row turn" data-tab-id="${tabId}">
+                        <div class="tl-row turn" data-tab-id="${tabId}" data-event-index="${event.index}">
                             <div class="tl-dot"></div>
                             <div class="tl-tool"><span class="tl-tool-tag">${event.meta.tag}</span>${event.content ? `<span class="tl-tool-text">${escapeHtml(event.content)}</span>` : ''}</div>
                         </div>`;
                     } else {
                         html += `
-                        <div class="tl-row turn" data-tab-id="${tabId}">
+                        <div class="tl-row turn" data-tab-id="${tabId}" data-event-index="${event.index}">
                             <div class="tl-dot"></div>
                             <span class="tl-label">${escapeHtml(event.content)}</span>
                         </div>`;
@@ -446,7 +450,7 @@ function renderAgentTimeline(tabId, notebook, isNested = false) {
         } else if (group.type === 'user') {
             const event = group.events[0];
             html += `
-                <div class="tl-row turn user" data-tab-id="${tabId}">
+                <div class="tl-row turn user" data-tab-id="${tabId}" data-event-index="${event.index}">
                     <div class="tl-dot"></div>
                     <span class="tl-label">${escapeHtml(event.content)}</span>
                 </div>`;
@@ -461,10 +465,11 @@ function renderAgentTimeline(tabId, notebook, isNested = false) {
 
                     const hasEvents = childNotebook.events.length > 0;
                     const isCollapsed = collapsedAgents.has(String(event.childTabId));
+                    const isChildActive = activeTabId === event.childTabId;
                     html += `
-                        <div class="tl-row has-agent${hasEvents ? ' has-nested' : ''}" data-tab-id="${event.childTabId}">
+                        <div class="tl-row has-agent${hasEvents ? ' has-nested' : ''}" data-tab-id="${event.childTabId}" data-event-index="${event.index}">
                             <div class="tl-dot"></div>
-                            <div class="agent-box" data-tab-id="${event.childTabId}">
+                            <div class="agent-box${isChildActive ? ' active' : ''}" data-tab-id="${event.childTabId}">
                                 <div class="agent-header">
                                     ${hasEvents ? `<div class="collapse-toggle${isCollapsed ? ' collapsed' : ''}"></div>` : ''}
                                     <span>${childTypeLabel}</span>
@@ -1173,21 +1178,11 @@ function initializeSessionListeners() {
         panelCreateBtn.addEventListener('click', async () => {
             const name = panelNewNameInput?.value.trim();
             if (name) {
-                // Create and switch to new session
-                try {
-                    const response = await fetch('/api/sessions', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ name })
-                    });
-                    if (response.ok) {
-                        window.location.reload();
-                    } else {
-                        const error = await response.json();
-                        alert(error.detail || 'Failed to create session');
-                    }
-                } catch (e) {
-                    alert('Failed to create session');
+                resetLocalState();
+                await createSession(name);
+                // Pre-populate a new name for next time
+                if (panelNewNameInput) {
+                    panelNewNameInput.value = await generateSessionName();
                 }
             }
         });
@@ -1413,7 +1408,7 @@ function showProgressWidget(chatContainer) {
         <span class="progress-text">Generating...</span>
     `;
     chatContainer.appendChild(widget);
-    scrollChatToBottom(chatContainer);
+    scrollChatToBottom(chatContainer, true);
     return widget;
 }
 
@@ -1424,12 +1419,41 @@ function hideProgressWidget(chatContainer) {
     }
 }
 
-function scrollChatToBottom(chatContainer) {
+function scrollChatToBottom(chatContainer, force = false) {
     // The actual scrolling container is .agent-body
     const agentBody = chatContainer.closest('.agent-body');
-    if (agentBody) {
-        agentBody.scrollTop = agentBody.scrollHeight;
+    if (!agentBody) return;
+
+    // If not forced, only scroll if user is already near the bottom
+    if (!force) {
+        const distanceFromBottom = agentBody.scrollHeight - agentBody.scrollTop - agentBody.clientHeight;
+        if (distanceFromBottom > 150) return;
     }
+
+    agentBody.scrollTop = agentBody.scrollHeight;
+}
+
+function scrollToTimelineEvent(tabId, eventIndex) {
+    if (eventIndex === undefined || eventIndex === null) return;
+
+    // Find the tab's content area and chat container
+    const content = document.querySelector(`[data-content-id="${tabId}"]`);
+    if (!content) return;
+    const chatContainer = content.querySelector('.chat-container');
+    if (!chatContainer) return;
+
+    // Find the chat element tagged with this timeline index
+    const target = chatContainer.querySelector(`[data-timeline-index="${eventIndex}"]`);
+    if (!target) return;
+
+    // Scroll the agent-body so the target is near the top
+    const agentBody = chatContainer.closest('.agent-body');
+    if (!agentBody) return;
+
+    // Use a small delay to ensure tab switch has rendered
+    requestAnimationFrame(() => {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
 }
 
 async function sendMessage(tabId) {
@@ -1458,8 +1482,9 @@ async function sendMessage(tabId) {
     userMsg.innerHTML = `<div class="message-content">${parseMarkdown(message.trim())}</div>`;
     chatContainer.appendChild(userMsg);
 
-    // Add to timeline
-    addTimelineEvent(tabId, 'user', message);
+    // Add to timeline and tag DOM element for scroll-to-turn
+    const evIdx = addTimelineEvent(tabId, 'user', message);
+    userMsg.dataset.timelineIndex = evIdx;
 
     // Scroll the agent body (the actual scrolling container) to bottom
     const agentBody = chatContainer.closest('.agent-body');
@@ -1760,7 +1785,8 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
         // Call before adding tool/code/report timeline events to preserve ordering
         function flushResponseToTimeline() {
             if (fullResponse && tabId !== undefined) {
-                addTimelineEvent(tabId, 'assistant', fullResponse);
+                const evIdx = addTimelineEvent(tabId, 'assistant', fullResponse);
+                if (currentMessageEl) currentMessageEl.dataset.timelineIndex = evIdx;
                 fullResponse = '';
             }
         }
@@ -1807,7 +1833,8 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         scrollChatToBottom(chatContainer);
                         // Add to timeline - show code snippet preview
                         const codePreview = data.code ? data.code.split('\n')[0] : 'code execution';
-                        addTimelineEvent(tabId, 'assistant', codePreview, null, { tag: 'CODE' });
+                        const codeEvIdx = addTimelineEvent(tabId, 'assistant', codePreview, null, { tag: 'CODE' });
+                        chatContainer.lastElementChild.dataset.timelineIndex = codeEvIdx;
 
                     } else if (data.type === 'upload') {
                         // File upload notification
@@ -1816,7 +1843,8 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         currentMessageEl = null;
                         scrollChatToBottom(chatContainer);
                         // Add to timeline
-                        addTimelineEvent(tabId, 'assistant', data.paths?.join(', ') || 'files', null, { tag: 'UPLOAD' });
+                        const upEvIdx = addTimelineEvent(tabId, 'assistant', data.paths?.join(', ') || 'files', null, { tag: 'UPLOAD' });
+                        chatContainer.lastElementChild.dataset.timelineIndex = upEvIdx;
 
                     } else if (data.type === 'download') {
                         // File download notification
@@ -1825,7 +1853,8 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         currentMessageEl = null;
                         scrollChatToBottom(chatContainer);
                         // Add to timeline
-                        addTimelineEvent(tabId, 'assistant', data.paths?.join(', ') || 'files', null, { tag: 'DOWNLOAD' });
+                        const dlEvIdx = addTimelineEvent(tabId, 'assistant', data.paths?.join(', ') || 'files', null, { tag: 'DOWNLOAD' });
+                        chatContainer.lastElementChild.dataset.timelineIndex = dlEvIdx;
 
                     } else if (data.type === 'generating') {
                         // Still generating - no action needed
@@ -1899,7 +1928,8 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         // Add report dot to parent research timeline
                         const figCount = data.figures ? Object.keys(data.figures).length : 0;
                         const reportDesc = figCount > 0 ? `${figCount} figures` : (data.content?.replace(/<[^>]+>/g, '').trim().substring(0, 60) || 'done');
-                        addTimelineEvent(tabId, 'assistant', reportDesc, null, { tag: 'REPORT' });
+                        const resEvIdx = addTimelineEvent(tabId, 'assistant', reportDesc, null, { tag: 'REPORT' });
+                        resultDiv.dataset.timelineIndex = resEvIdx;
 
                     } else if (data.type === 'status') {
                         // Research status update
@@ -1965,7 +1995,8 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         createReportMessage(chatContainer, data.content, data.sources_count, data.websites_visited);
                         scrollChatToBottom(chatContainer);
                         // Add to timeline
-                        addTimelineEvent(tabId, 'assistant', `${data.sources_count || 0} sources, ${data.websites_visited || 0} sites`, null, { tag: 'REPORT' });
+                        const rptEvIdx = addTimelineEvent(tabId, 'assistant', `${data.sources_count || 0} sources, ${data.websites_visited || 0} sites`, null, { tag: 'REPORT' });
+                        chatContainer.lastElementChild.dataset.timelineIndex = rptEvIdx;
 
                     } else if (data.type === 'tool_start') {
                         // Agent tool execution starting — create a tool-cell box (like code cells)
@@ -2008,12 +2039,17 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         toolCell.className = 'tool-cell';
                         toolCell.setAttribute('data-tool-name', data.tool);
                         toolCell.innerHTML = `
-                            <div class="tool-cell-label"><span>${label}</span>${createSpinnerHtml()}</div>
+                            <div class="tool-cell-label"><span>${label}</span>${createSpinnerHtml()}<div class="widget-collapse-toggle"></div></div>
                             <div class="tool-cell-input">${escapeHtml(description)}</div>
                         `;
+                        toolCell.querySelector('.tool-cell-label').addEventListener('click', () => {
+                            toolCell.classList.toggle('collapsed');
+                            toolCell.querySelector('.widget-collapse-toggle').classList.toggle('collapsed');
+                        });
                         chatContainer.appendChild(toolCell);
                         scrollChatToBottom(chatContainer);
-                        addTimelineEvent(tabId, 'assistant', description, null, { tag: label });
+                        const toolEvIdx = addTimelineEvent(tabId, 'assistant', description, null, { tag: label });
+                        toolCell.dataset.timelineIndex = toolEvIdx;
 
                     } else if (data.type === 'tool_result') {
                         // Agent tool result — populate the last tool-cell with output
@@ -2197,7 +2233,8 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
 
         // Add assistant response to timeline
         if (fullResponse && tabId !== undefined) {
-            addTimelineEvent(tabId, 'assistant', fullResponse);
+            const finalEvIdx = addTimelineEvent(tabId, 'assistant', fullResponse);
+            if (currentMessageEl) currentMessageEl.dataset.timelineIndex = finalEvIdx;
         }
     } catch (error) {
         hideProgressWidget(chatContainer);
@@ -2243,10 +2280,14 @@ function createCodeCell(chatContainer, code, output, isError, isExecuting = fals
     const spinnerHtml = isExecuting ? createSpinnerHtml() : '';
 
     codeCell.innerHTML = `
-        <div class="code-cell-label"><span>CODE</span>${spinnerHtml}</div>
+        <div class="code-cell-label"><span>CODE</span>${spinnerHtml}<div class="widget-collapse-toggle"></div></div>
         <div class="code-cell-code"><pre><code class="language-python">${escapeHtml(code)}</code></pre></div>
         ${outputHtml}
     `;
+    codeCell.querySelector('.code-cell-label').addEventListener('click', () => {
+        codeCell.classList.toggle('collapsed');
+        codeCell.querySelector('.widget-collapse-toggle').classList.toggle('collapsed');
+    });
     chatContainer.appendChild(codeCell);
 
     // Apply syntax highlighting
@@ -2282,13 +2323,18 @@ function createFileTransferCell(chatContainer, type, paths, output, isExecuting 
     cell.innerHTML = `
         <div class="action-widget-header">
             <span class="action-widget-type">${label}</span>
-            <div class="action-widget-bar-right">${indicatorHtml}</div>
+            <div class="action-widget-bar-right">${indicatorHtml}<div class="widget-collapse-toggle"></div></div>
         </div>
         <div class="action-widget-body">
             <ul class="transfer-paths">${pathsList}</ul>
             ${outputHtml}
         </div>
     `;
+    cell.querySelector('.action-widget-header').style.cursor = 'pointer';
+    cell.querySelector('.action-widget-header').addEventListener('click', () => {
+        cell.classList.toggle('collapsed');
+        cell.querySelector('.widget-collapse-toggle').classList.toggle('collapsed');
+    });
     chatContainer.appendChild(cell);
     return cell;
 }
@@ -2374,6 +2420,7 @@ function showActionWidget(chatContainer, action, message, targetTabId, taskId = 
                     <div class="orbit-indicator">
                         <span></span><span></span><span></span>
                     </div>
+                    <div class="widget-collapse-toggle"></div>
                 </div>
             </div>
         </div>
@@ -2382,6 +2429,14 @@ function showActionWidget(chatContainer, action, message, targetTabId, taskId = 
             <div class="section-content">${parseMarkdown(message)}</div>
         </div>
     `;
+
+    // Collapse toggle — stop propagation so it doesn't navigate to the agent tab
+    const collapseToggle = widget.querySelector('.widget-collapse-toggle');
+    collapseToggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        widget.classList.toggle('collapsed');
+        collapseToggle.classList.toggle('collapsed');
+    });
 
     // Make header clickable to jump to the agent
     const clickableArea = widget.querySelector('.action-widget-clickable');
@@ -2892,12 +2947,16 @@ function restoreTabMessages(tabData) {
                     const toolCell = document.createElement('div');
                     toolCell.className = 'tool-cell';
                     toolCell.setAttribute('data-tool-name', msg.toolName || '');
-                    let toolCellHtml = `<div class="tool-cell-label"><span>${escapeHtml(msg.label || '')}</span></div>`;
+                    let toolCellHtml = `<div class="tool-cell-label"><span>${escapeHtml(msg.label || '')}</span><div class="widget-collapse-toggle"></div></div>`;
                     toolCellHtml += `<div class="tool-cell-input">${escapeHtml(msg.input || '')}</div>`;
                     if (msg.outputHtml) {
                         toolCellHtml += `<div class="tool-cell-output">${msg.outputHtml}</div>`;
                     }
                     toolCell.innerHTML = toolCellHtml;
+                    toolCell.querySelector('.tool-cell-label').addEventListener('click', () => {
+                        toolCell.classList.toggle('collapsed');
+                        toolCell.querySelector('.widget-collapse-toggle').classList.toggle('collapsed');
+                    });
                     chatContainer.appendChild(toolCell);
                     break;
 
@@ -3000,6 +3059,7 @@ function renderActionWidget(data) {
                 <span class="action-widget-type">TASK: ${(data.actionType || '').toUpperCase()}</span>
                 <div class="action-widget-bar-right">
                     ${indicatorHtml}
+                    <div class="widget-collapse-toggle"></div>
                 </div>
             </div>
         </div>
@@ -3007,6 +3067,14 @@ function renderActionWidget(data) {
             ${bodyHtml}
         </div>
     `;
+
+    // Collapse toggle
+    const collapseToggle = widget.querySelector('.widget-collapse-toggle');
+    collapseToggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        widget.classList.toggle('collapsed');
+        collapseToggle.classList.toggle('collapsed');
+    });
 
     // Make clickable if we have a target tab
     if (data.targetTabId) {
@@ -3057,13 +3125,17 @@ function renderCodeCell(data) {
     }
 
     cell.innerHTML = `
-        <div class="code-cell-label">Code</div>
+        <div class="code-cell-label"><span>Code</span><div class="widget-collapse-toggle"></div></div>
         <div class="code-cell-code">
             <pre><code class="language-python">${escapeHtml(data.code || '')}</code></pre>
         </div>
         ${outputHtml}
         ${imagesHtml}
     `;
+    cell.querySelector('.code-cell-label').addEventListener('click', () => {
+        cell.classList.toggle('collapsed');
+        cell.querySelector('.widget-collapse-toggle').classList.toggle('collapsed');
+    });
 
     return cell;
 }

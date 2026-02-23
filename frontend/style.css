@@ -65,6 +65,9 @@ body {
 #dynamicTabs {
     display: flex;
     align-items: stretch;
+    min-width: 0;
+    flex: 0 1 auto;
+    overflow: hidden;
 }
 
 .tab {
@@ -83,6 +86,9 @@ body {
     font-weight: 500;
     letter-spacing: 1px;
     position: relative;
+    flex-shrink: 1;
+    min-width: 40px;
+    overflow: hidden;
 }
 
 .tab:hover {
@@ -96,9 +102,15 @@ body {
     border-bottom: 2px solid var(--theme-accent);
 }
 
+.tab-bar > .tab {
+    flex-shrink: 0;
+}
+
 .tab-title {
     font-size: 12px;
     font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .tab-close {
@@ -162,6 +174,7 @@ body {
     font-size: 11px;
     font-weight: 500;
     letter-spacing: 1px;
+    flex-shrink: 0;
     cursor: pointer;
     transition: all 0.2s;
     font-family: inherit;
@@ -187,6 +200,7 @@ body {
     position: static;
     display: flex;
     align-items: center;
+    flex-shrink: 0;
 }
 
 .new-tab-btn {
@@ -360,6 +374,20 @@ body {
 
 .tl-widget.active .tl-name {
     color: var(--theme-accent);
+}
+
+/* Active tab indicator arrow — right side of workspace-block and agent-box */
+.tl-widget.active > .workspace-block::before {
+    content: '';
+    position: absolute;
+    right: -8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 0;
+    height: 0;
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    border-right: 5px solid var(--theme-accent);
 }
 
 .tl-widget.closed {
@@ -577,6 +605,25 @@ body {
     align-items: stretch;
     border: 1px solid var(--theme-accent);
     overflow: hidden;
+    position: relative;
+}
+
+/* Active tab indicator arrow on agent-box */
+.agent-box.active {
+    overflow: visible;
+}
+
+.agent-box.active::after {
+    content: '';
+    position: absolute;
+    right: -8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 0;
+    height: 0;
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    border-right: 5px solid var(--theme-accent);
 }
 
 .agent-header {
@@ -1155,6 +1202,11 @@ pre code [class*="token"] {
     letter-spacing: 0.5px;
     padding: 6px 12px;
     background: var(--theme-accent);
+    cursor: pointer;
+}
+
+.code-cell-label:hover {
+    opacity: 0.9;
 }
 
 .code-cell-code {
@@ -3873,6 +3925,11 @@ pre code [class*="token"] {
     display: flex;
     align-items: center;
     gap: 8px;
+    cursor: pointer;
+}
+
+.tool-cell-label:hover {
+    opacity: 0.9;
 }
 
 .tool-cell-input {
@@ -3973,4 +4030,45 @@ pre code [class*="token"] {
     cursor: pointer;
 }
 
+/* Widget collapse toggle — used in tool-cell, code-cell, action-widget headers */
+.widget-collapse-toggle {
+    width: 14px;
+    height: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    opacity: 0.6;
+    transition: opacity 0.2s;
+}
 
+/* Push to right in tool-cell/code-cell labels (direct flex children) */
+.tool-cell-label > .widget-collapse-toggle,
+.code-cell-label > .widget-collapse-toggle {
+    margin-left: auto;
+}
+
+.widget-collapse-toggle:hover {
+    opacity: 1;
+}
+
+.widget-collapse-toggle::before {
+    content: '';
+    width: 0;
+    height: 0;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid var(--bg-primary);
+    transition: transform 0.2s;
+}
+
+.widget-collapse-toggle.collapsed::before {
+    transform: rotate(-90deg);
+}
+
+/* Collapsed state for tool-cell, code-cell, action-widget */
+.tool-cell.collapsed > :not(.tool-cell-label),
+.code-cell.collapsed > :not(.code-cell-label),
+.action-widget.collapsed > :not(.action-widget-clickable):not(.action-widget-header) {
+    display: none;
+}
