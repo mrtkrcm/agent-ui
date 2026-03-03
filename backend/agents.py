@@ -363,6 +363,7 @@ AGENT_REGISTRY = {
 
 def get_system_prompt(agent_key: str) -> str:
     """Get system prompt for an agent type."""
+    from datetime import date
     agent = AGENT_REGISTRY.get(agent_key)
     if not agent:
         return ""
@@ -370,6 +371,8 @@ def get_system_prompt(agent_key: str) -> str:
     # For command center, fill in the tools section dynamically
     if "{tools_section}" in prompt:
         prompt = prompt.replace("{tools_section}", _build_tools_section())
+    # Append current date so agents have temporal context
+    prompt += f"\n\nToday's date is {date.today().strftime('%B %d, %Y')}."
     return prompt
 
 

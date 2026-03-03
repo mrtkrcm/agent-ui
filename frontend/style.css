@@ -48,12 +48,12 @@ body {
 .tab-bar {
     display: flex;
     align-items: stretch;
-    background: var(--bg-secondary);
+    background: var(--bg-primary);
     padding: 0;
     gap: 0;
     overflow: hidden;
     border-bottom: 1px solid var(--border-primary);
-    height: 29px;
+    height: 25px;
     position: relative;
     z-index: 10;
 }
@@ -73,33 +73,41 @@ body {
 .tab {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    background: var(--bg-secondary);
-    color: var(--text-secondary);
+    gap: 4px;
+    padding: 0 8px;
+    background: var(--bg-primary);
+    color: var(--text-muted);
     cursor: pointer;
     border: none;
     white-space: nowrap;
-    transition: all 0.2s;
-    border-right: 1px solid var(--border-primary);
-    font-size: 11px;
-    font-weight: 500;
-    letter-spacing: 1px;
+    transition: all 0.15s;
+    border-right: 1px solid var(--border-subtle);
+    font-size: 10px;
+    font-weight: 400;
+    letter-spacing: 0.5px;
     position: relative;
     flex-shrink: 1;
-    min-width: 40px;
+    min-width: 36px;
     overflow: hidden;
 }
 
 .tab:hover {
-    background: var(--bg-hover);
     color: var(--text-primary);
 }
 
 .tab.active {
-    background: var(--bg-primary);
-    color: var(--text-primary);
-    border-bottom: 2px solid var(--theme-accent);
+    color: var(--theme-accent);
+    font-weight: 500;
+}
+
+.tab.active::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 1.5px;
+    background: var(--theme-accent);
 }
 
 .tab-bar > .tab {
@@ -107,28 +115,33 @@ body {
 }
 
 .tab-title {
-    font-size: 12px;
-    font-weight: 500;
+    font-size: 10px;
+    font-weight: inherit;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
 .tab-close {
-    margin-left: 12px;
-    font-size: 14px;
-    opacity: 0.5;
-    transition: opacity 0.2s;
+    margin-left: 6px;
+    font-size: 11px;
+    opacity: 0;
+    transition: opacity 0.15s;
+    line-height: 1;
+}
+
+.tab:hover .tab-close {
+    opacity: 0.4;
 }
 
 .tab-close:hover {
-    opacity: 1;
+    opacity: 1 !important;
 }
 
 .tab-status {
-    width: 10px;
-    height: 10px;
+    width: 8px;
+    height: 8px;
     position: relative;
-    margin-left: 4px;
+    margin-left: 2px;
 }
 
 .tab-status.generating {
@@ -137,8 +150,8 @@ body {
 
 .tab-status span {
     position: absolute;
-    width: 2.5px;
-    height: 2.5px;
+    width: 2px;
+    height: 2px;
     border-radius: 50%;
     background: var(--theme-accent);
     top: 50%;
@@ -146,15 +159,15 @@ body {
 }
 
 .tab-status span:nth-child(1) {
-    transform: translate(-50%, -50%) translateY(-3.5px);
+    transform: translate(-50%, -50%) translateY(-3px);
 }
 
 .tab-status span:nth-child(2) {
-    transform: translate(-50%, -50%) rotate(120deg) translateY(-3.5px);
+    transform: translate(-50%, -50%) rotate(120deg) translateY(-3px);
 }
 
 .tab-status span:nth-child(3) {
-    transform: translate(-50%, -50%) rotate(240deg) translateY(-3.5px);
+    transform: translate(-50%, -50%) rotate(240deg) translateY(-3px);
 }
 
 @keyframes orbit-rotate {
@@ -166,17 +179,17 @@ body {
 .files-btn,
 .debug-btn,
 .sessions-btn {
-    background: var(--bg-secondary);
-    color: var(--text-secondary);
+    background: transparent;
+    color: var(--text-muted);
     border: none;
-    border-left: 1px solid var(--border-primary);
-    padding: 4px 10px;
-    font-size: 11px;
-    font-weight: 500;
-    letter-spacing: 1px;
+    border-left: 1px solid var(--border-subtle);
+    padding: 0 8px;
+    font-size: 10px;
+    font-weight: 400;
+    letter-spacing: 0.3px;
     flex-shrink: 0;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all 0.15s;
     font-family: inherit;
 }
 
@@ -184,7 +197,6 @@ body {
 .files-btn:hover,
 .debug-btn:hover,
 .sessions-btn:hover {
-    background: var(--bg-hover);
     color: var(--text-primary);
 }
 
@@ -192,8 +204,8 @@ body {
 .files-btn.active,
 .debug-btn.active,
 .sessions-btn.active {
-    background: var(--theme-accent);
-    color: white;
+    color: var(--theme-accent);
+    font-weight: 500;
 }
 
 .new-tab-wrapper {
@@ -201,22 +213,22 @@ body {
     display: flex;
     align-items: center;
     flex-shrink: 0;
+    border-right: 1px solid var(--border-subtle);
 }
 
 .new-tab-btn {
-    background: var(--bg-secondary);
-    color: var(--text-secondary);
+    background: transparent;
+    color: var(--text-muted);
     border: none;
-    border-right: 1px solid var(--border-primary);
-    padding: 8px 16px;
-    font-size: 16px;
+    padding: 0 8px;
+    font-size: 13px;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all 0.15s;
     font-family: inherit;
+    line-height: 1;
 }
 
 .new-tab-btn:hover {
-    background: var(--bg-hover);
     color: var(--text-primary);
 }
 
@@ -235,13 +247,13 @@ body {
 }
 
 .menu-item {
-    padding: 12px 16px;
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 0.5px;
+    padding: 8px 12px;
+    font-size: 10px;
+    font-weight: 400;
+    letter-spacing: 0.3px;
     cursor: pointer;
     border-bottom: 1px solid var(--border-subtle);
-    transition: all 0.2s;
+    transition: all 0.15s;
     color: var(--text-primary);
     background: var(--bg-card);
 }
@@ -266,7 +278,7 @@ body {
 }
 
 .panel-open .content-area {
-    margin-right: 600px;
+    margin-right: 480px;
 }
 
 .files-panel-open .content-area {
@@ -275,8 +287,9 @@ body {
 
 /* Left Sidebar - Agents Overview */
 .agents-sidebar {
-    width: 240px;
-    min-width: 240px;
+    width: var(--sidebar-width, 180px);
+    min-width: 140px;
+    max-width: 400px;
     background: var(--bg-primary);
     border-right: 1px solid var(--border-primary);
     display: flex;
@@ -284,6 +297,17 @@ body {
     overflow: visible;
     position: relative;
     z-index: 10;
+    flex-shrink: 0;
+}
+
+.sidebar-resize-handle {
+    position: absolute;
+    top: 0;
+    right: -3px;
+    width: 6px;
+    height: 100%;
+    cursor: col-resize;
+    z-index: 11;
 }
 
 .sidebar-content {
@@ -305,7 +329,8 @@ body {
     padding: 8px 12px;
     border-top: 1px solid var(--border-primary);
     display: flex;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 4px 12px;
     font-size: 9px;
     color: var(--text-muted);
 }
@@ -514,24 +539,24 @@ body {
 .tl-label {
     position: absolute;
     left: -6px;
+    right: 0;
     top: -5px;
     font-size: 8px;
     color: var(--text-muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 140px;
 }
 
 /* Tool tag widget — colored label + description */
 .tl-tool {
     position: absolute;
     left: -6px;
+    right: 0;
     top: -6px;
     display: flex;
     align-items: center;
     gap: 4px;
-    max-width: 150px;
 }
 
 .tl-tool-tag {
@@ -558,7 +583,8 @@ body {
 /* On hover: show popup with full text for tool entries */
 .tl-row.turn:hover .tl-tool {
     z-index: 10;
-    max-width: 180px;
+    right: auto;
+    max-width: calc(var(--sidebar-width, 180px) - 40px);
     background: var(--bg-secondary);
     border: 1px solid var(--border-primary);
     border-radius: 3px;
@@ -579,7 +605,8 @@ body {
     white-space: normal;
     word-break: break-word;
     overflow: visible;
-    max-width: 160px;
+    right: auto;
+    max-width: calc(var(--sidebar-width, 180px) - 40px);
     color: var(--text-primary);
     background: var(--bg-secondary);
     border: 1px solid var(--border-primary);
@@ -888,7 +915,7 @@ body {
     flex: 1;
     display: block;
     align-items: initial;
-    background: var(--bg-card);
+    background: var(--bg-primary);
     padding: 20px;
     overflow-y: auto;
 }
@@ -968,9 +995,9 @@ body {
 }
 
 .message.user {
-    padding: 10px 12px;
-    background: var(--theme-bg);
-    border-left: 3px solid var(--theme-accent);
+    padding: 6px 12px;
+    background: rgba(var(--theme-accent-rgb), 0.12);
+    border-left: 2px solid var(--theme-accent);
     color: var(--text-primary);
 }
 
@@ -1203,6 +1230,9 @@ pre code [class*="token"] {
     padding: 6px 12px;
     background: var(--theme-accent);
     cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
 }
 
 .code-cell-label:hover {
@@ -1363,7 +1393,7 @@ pre code [class*="token"] {
 
 .input-area {
     padding: 10px 20px;
-    background: var(--bg-card);
+    background: var(--bg-primary);
     border-top: 1px solid var(--border-primary);
 }
 
@@ -1382,7 +1412,7 @@ pre code [class*="token"] {
     min-height: 38px;
     max-height: 200px;
     resize: none;
-    overflow-y: auto;
+    overflow-y: hidden;
     border-radius: 4px;
     font-family: inherit;
     font-size: 13px;
@@ -1474,45 +1504,44 @@ pre code [class*="token"] {
 }
 
 .settings-section {
-    margin-bottom: 32px;
+    margin-bottom: 16px;
 }
 
 .settings-label {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    margin-bottom: 8px;
+    gap: 2px;
+    margin-bottom: 6px;
 }
 
 .label-text {
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 500;
     color: var(--text-primary);
-    letter-spacing: 1px;
+    letter-spacing: 0.5px;
 }
 
 .label-description {
-    font-size: 11px;
+    font-size: 9px;
     color: var(--text-secondary);
     font-weight: 300;
 }
 
 .settings-input {
     width: 100%;
-    padding: 12px 15px;
+    padding: 6px 8px;
     border: 1px solid var(--border-primary);
-    border-radius: 4px;
+    border-radius: 3px;
     font-family: inherit;
-    font-size: 13px;
+    font-size: 11px;
     background: var(--bg-secondary);
     color: var(--text-primary);
     outline: none;
-    transition: border-color 0.2s ease;
+    transition: border-color 0.15s ease;
 }
 
 .settings-input:focus {
     border-color: var(--theme-accent);
-    box-shadow: 0 0 0 1px var(--theme-accent);
     background: var(--bg-card);
 }
 
@@ -1522,23 +1551,22 @@ pre code [class*="token"] {
 
 .settings-textarea {
     width: 100%;
-    padding: 12px 15px;
+    padding: 6px 8px;
     border: 1px solid var(--border-primary);
-    border-radius: 4px;
+    border-radius: 3px;
     font-family: 'JetBrains Mono', monospace;
-    font-size: 12px;
+    font-size: 10px;
     background: var(--bg-tertiary);
     color: var(--text-primary);
     outline: none;
-    transition: border-color 0.2s ease;
+    transition: border-color 0.15s ease;
     resize: vertical;
-    min-height: 60px;
+    min-height: 48px;
     box-sizing: border-box;
 }
 
 .settings-textarea:focus {
     border-color: var(--theme-accent);
-    box-shadow: 0 0 0 1px var(--theme-accent);
     background: var(--bg-card);
 }
 
@@ -1549,21 +1577,21 @@ pre code [class*="token"] {
 /* Theme Color Picker */
 .theme-color-picker {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
-    gap: 12px;
-    margin-top: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+    gap: 6px;
+    margin-top: 6px;
 }
 
 .theme-option {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
+    gap: 3px;
     cursor: pointer;
-    padding: 8px;
-    border-radius: 4px;
-    border: 2px solid transparent;
-    transition: all 0.2s;
+    padding: 4px;
+    border-radius: 3px;
+    border: 1.5px solid transparent;
+    transition: all 0.15s;
 }
 
 .theme-option:hover {
@@ -1576,19 +1604,19 @@ pre code [class*="token"] {
 }
 
 .theme-preview {
-    width: 50px;
-    height: 30px;
-    border-left: 4px solid;
-    border-radius: 3px;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    width: 36px;
+    height: 20px;
+    border-left: 3px solid;
+    border-radius: 2px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.1);
 }
 
 .theme-name {
-    font-size: 10px;
+    font-size: 9px;
     font-weight: 500;
     color: var(--text-secondary);
     text-transform: uppercase;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.3px;
 }
 
 .theme-option.selected .theme-name {
@@ -1597,20 +1625,20 @@ pre code [class*="token"] {
 
 .settings-actions {
     display: flex;
-    gap: 12px;
-    margin-top: 32px;
+    gap: 8px;
+    margin-top: 16px;
 }
 
 .settings-save-btn,
 .settings-cancel-btn {
-    padding: 12px 24px;
+    padding: 6px 14px;
     font-family: inherit;
-    font-size: 12px;
+    font-size: 10px;
     font-weight: 500;
-    border-radius: 4px;
+    border-radius: 3px;
     cursor: pointer;
-    transition: all 0.2s;
-    letter-spacing: 0.5px;
+    transition: all 0.15s;
+    letter-spacing: 0.3px;
     border: 1px solid var(--border-primary);
 }
 
@@ -1634,10 +1662,10 @@ pre code [class*="token"] {
 }
 
 .settings-status {
-    margin-top: 16px;
-    font-size: 12px;
-    padding: 12px;
-    border-radius: 4px;
+    margin-top: 8px;
+    font-size: 10px;
+    padding: 6px 8px;
+    border-radius: 3px;
     display: none;
 }
 
@@ -1668,7 +1696,7 @@ pre code [class*="token"] {
 .action-widget-header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 8px;
     padding: 6px 12px;
     background: var(--theme-accent);
     transition: opacity 0.2s;
@@ -1690,6 +1718,7 @@ pre code [class*="token"] {
     display: flex;
     align-items: center;
     gap: 12px;
+    margin-left: auto;
 }
 
 /* Orbiting Dots Indicator for action widget */
@@ -2657,12 +2686,12 @@ pre code [class*="token"] {
 /* Debug Panel */
 .debug-panel {
     position: fixed;
-    top: 29px;
+    top: 25px;
     right: -600px;
     width: 600px;
-    height: calc(100vh - 28px);
+    height: calc(100vh - 25px);
     background: var(--bg-card);
-    border-left: 2px solid var(--theme-accent);
+    border-left: 1px solid var(--border-primary);
     z-index: 1000;
     display: flex;
     flex-direction: column;
@@ -2674,7 +2703,7 @@ pre code [class*="token"] {
 }
 
 .debug-header {
-    padding: 8px 16px;
+    padding: 6px 12px;
     border-bottom: 1px solid var(--border-primary);
     display: flex;
     justify-content: space-between;
@@ -2684,8 +2713,8 @@ pre code [class*="token"] {
 
 .debug-header h3 {
     margin: 0;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: 10px;
+    font-weight: 500;
     color: white;
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -2694,17 +2723,17 @@ pre code [class*="token"] {
 .debug-close {
     background: none;
     border: none;
-    font-size: 20px;
+    font-size: 16px;
     color: white;
     cursor: pointer;
     padding: 0;
-    width: 24px;
-    height: 24px;
+    width: 20px;
+    height: 20px;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 4px;
-    transition: background 0.2s;
+    border-radius: 3px;
+    transition: background 0.15s;
 }
 
 .debug-close:hover {
@@ -2719,24 +2748,24 @@ pre code [class*="token"] {
 }
 
 .debug-controls {
-    padding: 12px 20px;
+    padding: 6px 12px;
     border-bottom: 1px solid var(--border-primary);
     background: var(--bg-tertiary);
 }
 
 .debug-refresh {
-    padding: 6px 12px;
+    padding: 4px 10px;
     background: var(--theme-accent);
     color: white;
     border: none;
-    border-radius: 4px;
+    border-radius: 3px;
     font-family: 'JetBrains Mono', monospace;
-    font-size: 11px;
-    font-weight: 600;
+    font-size: 10px;
+    font-weight: 500;
     cursor: pointer;
     text-transform: uppercase;
-    letter-spacing: 0.5px;
-    transition: opacity 0.2s;
+    letter-spacing: 0.3px;
+    transition: opacity 0.15s;
 }
 
 .debug-refresh:hover {
@@ -2749,8 +2778,8 @@ pre code [class*="token"] {
     margin: 0;
     overflow: auto;
     font-family: 'JetBrains Mono', monospace;
-    font-size: 12px;
-    line-height: 1.6;
+    font-size: 11px;
+    line-height: 1.5;
     background: var(--bg-card);
 }
 
@@ -2760,13 +2789,13 @@ pre code [class*="token"] {
 }
 
 .debug-call-header {
-    padding: 10px 16px;
+    padding: 6px 12px;
     background: var(--bg-card);
     cursor: pointer;
     display: flex;
     align-items: center;
-    gap: 10px;
-    transition: background 0.2s;
+    gap: 8px;
+    transition: background 0.15s;
     user-select: none;
 }
 
@@ -2776,30 +2805,32 @@ pre code [class*="token"] {
 
 .debug-call-arrow {
     color: var(--text-secondary);
-    font-size: 10px;
-    width: 12px;
+    font-size: 9px;
+    width: 10px;
     display: inline-block;
 }
 
 .debug-call-title {
-    font-weight: 600;
+    font-weight: 500;
+    font-size: 11px;
     color: var(--text-primary);
     flex: 1;
 }
 
 .debug-call-time {
     color: var(--text-muted);
-    font-size: 10px;
+    font-size: 9px;
 }
 
 .debug-call-content {
     margin: 0;
-    padding: 12px 16px;
+    padding: 8px 12px;
     background: var(--bg-tertiary);
     border-top: 1px solid var(--border-primary);
     white-space: pre-wrap;
     word-wrap: break-word;
     overflow-x: auto;
+    font-size: 10px;
 }
 
 /* Debug button uses same styling as settings/files buttons */
@@ -2807,12 +2838,12 @@ pre code [class*="token"] {
 /* Settings Panel (side panel like debug) */
 .settings-panel {
     position: fixed;
-    top: 29px;
-    right: -600px;
-    width: 600px;
-    height: calc(100vh - 28px);
+    top: 25px;
+    right: -480px;
+    width: 480px;
+    height: calc(100vh - 25px);
     background: var(--bg-card);
-    border-left: 2px solid var(--theme-accent);
+    border-left: 1px solid var(--border-primary);
     z-index: 1000;
     display: flex;
     flex-direction: column;
@@ -2825,7 +2856,7 @@ pre code [class*="token"] {
 }
 
 .settings-panel-header {
-    padding: 8px 16px;
+    padding: 6px 12px;
     border-bottom: 1px solid var(--border-primary);
     display: flex;
     justify-content: space-between;
@@ -2838,15 +2869,15 @@ pre code [class*="token"] {
 
 .settings-panel-header h3 {
     margin: 0;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: 10px;
+    font-weight: 500;
     color: white;
     text-transform: uppercase;
     letter-spacing: 0.5px;
 }
 
 .settings-path {
-    font-size: 10px;
+    font-size: 9px;
     color: rgba(255, 255, 255, 0.6);
     font-weight: 400;
     overflow: hidden;
@@ -2859,17 +2890,17 @@ pre code [class*="token"] {
 .settings-panel-close {
     background: none;
     border: none;
-    font-size: 20px;
+    font-size: 16px;
     color: white;
     cursor: pointer;
     padding: 0;
-    width: 24px;
-    height: 24px;
+    width: 20px;
+    height: 20px;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 4px;
-    transition: background 0.2s;
+    border-radius: 3px;
+    transition: background 0.15s;
 }
 
 .settings-panel-close:hover {
@@ -2878,7 +2909,7 @@ pre code [class*="token"] {
 
 .settings-panel-body {
     flex: 1;
-    padding: 20px;
+    padding: 12px;
     overflow-y: auto;
 }
 
@@ -2886,8 +2917,8 @@ pre code [class*="token"] {
 .settings-list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    margin-bottom: 12px;
+    gap: 4px;
+    margin-bottom: 8px;
 }
 
 .provider-item,
@@ -2895,18 +2926,18 @@ pre code [class*="token"] {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 10px 12px;
+    padding: 5px 8px;
     background: var(--bg-secondary);
     border: 1px solid var(--border-primary);
-    border-radius: 4px;
-    font-size: 12px;
+    border-radius: 3px;
+    font-size: 11px;
 }
 
 .provider-info,
 .model-info {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
     flex: 1;
     min-width: 0;
 }
@@ -2914,12 +2945,13 @@ pre code [class*="token"] {
 .provider-name,
 .model-name {
     font-weight: 500;
+    font-size: 11px;
     color: var(--text-primary);
 }
 
 .provider-endpoint,
 .model-details {
-    font-size: 10px;
+    font-size: 9px;
     color: var(--text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2929,8 +2961,8 @@ pre code [class*="token"] {
 .provider-actions,
 .model-actions {
     display: flex;
-    gap: 6px;
-    margin-left: 12px;
+    gap: 4px;
+    margin-left: 8px;
 }
 
 .provider-edit-btn,
@@ -2939,12 +2971,12 @@ pre code [class*="token"] {
 .model-delete-btn {
     background: none;
     border: none;
-    font-size: 14px;
+    font-size: 12px;
     color: var(--text-secondary);
     cursor: pointer;
-    padding: 4px 8px;
-    border-radius: 3px;
-    transition: all 0.2s;
+    padding: 2px 4px;
+    border-radius: 2px;
+    transition: all 0.15s;
 }
 
 .provider-edit-btn:hover,
@@ -2960,26 +2992,26 @@ pre code [class*="token"] {
 }
 
 .empty-list {
-    padding: 16px;
+    padding: 8px;
     text-align: center;
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 10px;
     font-style: italic;
     background: var(--bg-tertiary);
     border: 1px dashed var(--border-primary);
-    border-radius: 4px;
+    border-radius: 3px;
 }
 
 .settings-add-btn {
     background: none;
     border: 1px dashed var(--border-primary);
-    padding: 10px 16px;
+    padding: 5px 10px;
     font-family: inherit;
-    font-size: 12px;
+    font-size: 10px;
     color: var(--text-secondary);
     cursor: pointer;
-    border-radius: 4px;
-    transition: all 0.2s;
+    border-radius: 3px;
+    transition: all 0.15s;
     width: 100%;
     text-align: center;
 }
@@ -2993,22 +3025,22 @@ pre code [class*="token"] {
 /* Settings Select (dropdowns) */
 .settings-select {
     width: 100%;
-    padding: 10px 32px 10px 12px;
+    padding: 5px 24px 5px 8px;
     border: 1px solid var(--border-primary);
-    border-radius: 4px;
+    border-radius: 3px;
     font-family: inherit;
-    font-size: 12px;
+    font-size: 10px;
     background: var(--bg-card);
     color: var(--text-primary);
     outline: none;
     cursor: pointer;
-    transition: border-color 0.2s ease;
+    transition: border-color 0.15s ease;
     -webkit-appearance: none;
     -moz-appearance: none;
     appearance: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23999' d='M6 8L2 4h8z'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 12 12'%3E%3Cpath fill='%23999' d='M6 8L2 4h8z'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
-    background-position: right 10px center;
+    background-position: right 6px center;
 }
 
 .settings-select:hover {
@@ -3022,16 +3054,16 @@ pre code [class*="token"] {
 /* Notebook models grid */
 .agent-models-grid {
     display: grid;
-    grid-template-columns: 100px 1fr;
-    gap: 8px 12px;
+    grid-template-columns: 80px 1fr;
+    gap: 4px 8px;
     align-items: center;
 }
 
 .agent-models-grid label {
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 500;
     color: var(--text-secondary);
-    letter-spacing: 0.5px;
+    letter-spacing: 0.3px;
 }
 
 /* Settings Dialog (modal) */
@@ -3054,10 +3086,10 @@ pre code [class*="token"] {
 
 .settings-dialog {
     background: var(--bg-card);
-    border-radius: 8px;
-    width: 400px;
+    border-radius: 6px;
+    width: 380px;
     max-width: 90vw;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
     overflow: hidden;
 }
 
@@ -3065,14 +3097,14 @@ pre code [class*="token"] {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 12px 16px;
+    padding: 8px 12px;
     background: var(--theme-accent);
 }
 
 .settings-dialog-header h3 {
     margin: 0;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: 10px;
+    font-weight: 500;
     color: white;
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -3081,17 +3113,17 @@ pre code [class*="token"] {
 .settings-dialog-close {
     background: none;
     border: none;
-    font-size: 18px;
+    font-size: 14px;
     color: white;
     cursor: pointer;
     padding: 0;
-    width: 24px;
-    height: 24px;
+    width: 20px;
+    height: 20px;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 4px;
-    transition: background 0.2s;
+    border-radius: 3px;
+    transition: background 0.15s;
 }
 
 .settings-dialog-close:hover {
@@ -3099,23 +3131,23 @@ pre code [class*="token"] {
 }
 
 .settings-dialog-body {
-    padding: 20px;
+    padding: 12px;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 10px;
 }
 
 .dialog-field {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 4px;
 }
 
 .dialog-label {
-    font-size: 10px;
+    font-size: 9px;
     font-weight: 500;
     color: var(--text-secondary);
-    letter-spacing: 0.5px;
+    letter-spacing: 0.3px;
 }
 
 .dialog-hint {
@@ -3126,8 +3158,8 @@ pre code [class*="token"] {
 
 .settings-dialog-actions {
     display: flex;
-    gap: 8px;
-    padding: 16px 20px;
+    gap: 6px;
+    padding: 8px 12px;
     background: var(--bg-secondary);
     border-top: 1px solid var(--border-primary);
     justify-content: flex-end;
@@ -3135,19 +3167,19 @@ pre code [class*="token"] {
 
 .settings-dialog-actions .settings-save-btn,
 .settings-dialog-actions .settings-cancel-btn {
-    padding: 8px 16px;
-    font-size: 11px;
+    padding: 5px 12px;
+    font-size: 10px;
 }
 
 /* Files Panel (right side panel, like settings/debug) */
 .files-panel {
     position: fixed;
-    top: 29px;
+    top: 25px;
     right: -320px;
     width: 320px;
-    height: calc(100vh - 28px);
+    height: calc(100vh - 25px);
     background: var(--bg-card);
-    border-left: 2px solid var(--theme-accent);
+    border-left: 1px solid var(--border-primary);
     z-index: 1000;
     display: flex;
     flex-direction: column;
@@ -3159,7 +3191,7 @@ pre code [class*="token"] {
 }
 
 .files-panel-header {
-    padding: 8px 12px;
+    padding: 6px 12px;
     border-bottom: 1px solid var(--border-primary);
     display: flex;
     justify-content: space-between;
@@ -3170,8 +3202,8 @@ pre code [class*="token"] {
 
 .files-panel-header h3 {
     margin: 0;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: 10px;
+    font-weight: 500;
     color: white;
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -3180,15 +3212,15 @@ pre code [class*="token"] {
 .files-panel-controls {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     margin-left: auto;
 }
 
 .files-show-hidden {
     display: flex;
     align-items: center;
-    gap: 6px;
-    font-size: 10px;
+    gap: 4px;
+    font-size: 9px;
     color: rgba(255, 255, 255, 0.8);
     cursor: pointer;
 }
@@ -3196,8 +3228,8 @@ pre code [class*="token"] {
 .files-show-hidden input[type="checkbox"] {
     appearance: none;
     -webkit-appearance: none;
-    width: 14px;
-    height: 14px;
+    width: 12px;
+    height: 12px;
     border: 1px solid rgba(255, 255, 255, 0.5);
     border-radius: 2px;
     background: transparent;
@@ -3213,9 +3245,9 @@ pre code [class*="token"] {
 .files-show-hidden input[type="checkbox"]:checked::after {
     content: '✓';
     position: absolute;
-    top: -1px;
-    left: 2px;
-    font-size: 11px;
+    top: -2px;
+    left: 1px;
+    font-size: 10px;
     color: var(--theme-accent);
     font-weight: bold;
 }
@@ -3224,11 +3256,11 @@ pre code [class*="token"] {
     background: none;
     border: none;
     color: white;
-    font-size: 16px;
+    font-size: 13px;
     cursor: pointer;
-    padding: 2px 6px;
-    border-radius: 4px;
-    transition: background 0.2s;
+    padding: 2px 4px;
+    border-radius: 3px;
+    transition: background 0.15s;
 }
 
 .files-refresh-btn:hover {
@@ -3238,17 +3270,17 @@ pre code [class*="token"] {
 .files-panel-close {
     background: none;
     border: none;
-    font-size: 20px;
+    font-size: 16px;
     color: white;
     cursor: pointer;
     padding: 0;
-    width: 24px;
-    height: 24px;
+    width: 20px;
+    height: 20px;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 4px;
-    transition: background 0.2s;
+    border-radius: 3px;
+    transition: background 0.15s;
 }
 
 .files-panel-close:hover {
@@ -3257,27 +3289,28 @@ pre code [class*="token"] {
 
 .files-panel-body {
     flex: 1;
-    padding: 8px 0;
+    padding: 6px 0;
     overflow-y: auto;
-    font-size: 12px;
+    font-size: 11px;
 }
 
 .files-loading {
-    padding: 16px;
+    padding: 12px;
     color: var(--text-secondary);
     text-align: center;
+    font-size: 10px;
 }
 
 /* File Tree Styles - matching research tree pattern */
 .file-tree-root {
-    padding: 8px 12px;
+    padding: 6px 10px;
 }
 
 .file-tree-header {
-    font-size: 12px;
+    font-size: 10px;
     color: var(--text-secondary);
-    padding: 0 0 4px 0;
-    margin-bottom: 4px;
+    padding: 0 0 3px 0;
+    margin-bottom: 3px;
 }
 
 /* Container for tree items - has vertical line */
@@ -3327,12 +3360,12 @@ pre code [class*="token"] {
 .file-tree-line {
     display: flex;
     align-items: center;
-    gap: 5px;
-    padding: 3px 0;
+    gap: 4px;
+    padding: 2px 0;
     cursor: pointer;
     user-select: none;
     white-space: nowrap;
-    font-size: 12px;
+    font-size: 11px;
     color: var(--text-primary);
 }
 
@@ -3445,25 +3478,6 @@ pre code [class*="token"] {
     padding-top: 16px;
     border-top: 1px solid var(--border-primary);
     color: var(--text-secondary);
-}
-
-.session-indicator {
-    position: fixed;
-    bottom: 6px;
-    right: 12px;
-    font-size: 13px;
-    color: var(--text-muted);
-    z-index: 100;
-}
-
-.session-indicator a {
-    color: var(--theme-accent);
-    text-decoration: none;
-    cursor: pointer;
-}
-
-.session-indicator a:hover {
-    text-decoration: underline;
 }
 
 .session-selector-form {
@@ -3605,12 +3619,12 @@ pre code [class*="token"] {
 /* Sessions Panel (right side) */
 .sessions-panel {
     position: fixed;
-    top: 29px;
+    top: 25px;
     right: -320px;
     width: 320px;
-    height: calc(100vh - 28px);
+    height: calc(100vh - 25px);
     background: var(--bg-card);
-    border-left: 2px solid var(--theme-accent);
+    border-left: 1px solid var(--border-primary);
     z-index: 1000;
     display: flex;
     flex-direction: column;
@@ -3626,7 +3640,7 @@ pre code [class*="token"] {
 }
 
 .sessions-panel-header {
-    padding: 8px 12px;
+    padding: 6px 12px;
     border-bottom: 1px solid var(--border-primary);
     display: flex;
     justify-content: space-between;
@@ -3636,8 +3650,8 @@ pre code [class*="token"] {
 
 .sessions-panel-header h3 {
     margin: 0;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: 10px;
+    font-weight: 500;
     color: white;
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -3646,17 +3660,17 @@ pre code [class*="token"] {
 .sessions-panel-close {
     background: none;
     border: none;
-    font-size: 20px;
+    font-size: 16px;
     color: white;
     cursor: pointer;
     padding: 0;
-    width: 24px;
-    height: 24px;
+    width: 20px;
+    height: 20px;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 4px;
-    transition: background 0.2s;
+    border-radius: 3px;
+    transition: background 0.15s;
 }
 
 .sessions-panel-close:hover {
@@ -3665,33 +3679,33 @@ pre code [class*="token"] {
 
 .sessions-panel-body {
     flex: 1;
-    padding: 16px;
+    padding: 12px;
     overflow-y: auto;
 }
 
 .sessions-panel-body label {
     display: block;
-    font-size: 10px;
-    font-weight: 600;
+    font-size: 9px;
+    font-weight: 500;
     color: var(--text-secondary);
     text-transform: uppercase;
-    letter-spacing: 0.5px;
-    margin-bottom: 8px;
+    letter-spacing: 0.3px;
+    margin-bottom: 6px;
 }
 
 .sessions-current-name,
 .sessions-new-input {
     display: flex;
-    gap: 8px;
+    gap: 6px;
 }
 
 .sessions-current-name input,
 .sessions-new-input input {
     flex: 1;
-    padding: 8px 28px 8px 10px;
+    padding: 5px 24px 5px 8px;
     border: 1px solid var(--border-primary);
-    border-radius: 4px;
-    font-size: 13px;
+    border-radius: 3px;
+    font-size: 11px;
     font-family: inherit;
 }
 
@@ -3714,15 +3728,15 @@ pre code [class*="token"] {
 
 .sessions-current-name button,
 .sessions-new-input button:not(.session-regenerate-btn) {
-    padding: 8px 12px;
+    padding: 5px 10px;
     background: var(--theme-accent);
     color: white;
     border: none;
-    border-radius: 4px;
-    font-size: 11px;
-    font-weight: 600;
+    border-radius: 3px;
+    font-size: 10px;
+    font-weight: 500;
     cursor: pointer;
-    transition: opacity 0.2s;
+    transition: opacity 0.15s;
     flex-shrink: 0;
 }
 
@@ -3734,21 +3748,21 @@ pre code [class*="token"] {
 .sessions-divider {
     height: 1px;
     background: var(--border-primary);
-    margin: 16px 0;
+    margin: 10px 0;
 }
 
 .sessions-list {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 3px;
 }
 
 .sessions-list-item {
-    padding: 10px 12px;
+    padding: 5px 8px;
     background: var(--bg-secondary);
-    border-radius: 4px;
+    border-radius: 3px;
     cursor: pointer;
-    transition: background 0.2s;
+    transition: background 0.15s;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -3764,28 +3778,28 @@ pre code [class*="token"] {
 }
 
 .sessions-list-item-name {
-    font-size: 13px;
+    font-size: 11px;
     font-weight: 500;
     color: var(--text-primary);
 }
 
 .sessions-list-item-date {
-    font-size: 10px;
+    font-size: 9px;
     color: var(--text-muted);
     flex: 1;
     text-align: right;
-    margin-right: 8px;
+    margin-right: 6px;
 }
 
 .sessions-delete-btn {
     background: none;
     border: none;
     color: var(--text-muted);
-    font-size: 16px;
+    font-size: 13px;
     cursor: pointer;
-    padding: 0 4px;
+    padding: 0 2px;
     line-height: 1;
-    transition: color 0.2s;
+    transition: color 0.15s;
 }
 
 .sessions-delete-btn:hover {
@@ -3795,7 +3809,8 @@ pre code [class*="token"] {
 .sessions-loading {
     text-align: center;
     color: var(--text-secondary);
-    padding: 20px;
+    font-size: 10px;
+    padding: 12px;
 }
 
 /* ==================== Dark theme shared overrides ==================== */
@@ -3932,6 +3947,17 @@ pre code [class*="token"] {
     opacity: 0.9;
 }
 
+.tool-cell-desc {
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: 0;
+    opacity: 0.8;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
 .tool-cell-input {
     background: var(--bg-tertiary);
     padding: 10px 12px;
@@ -4040,12 +4066,6 @@ pre code [class*="token"] {
     flex-shrink: 0;
     opacity: 0.6;
     transition: opacity 0.2s;
-}
-
-/* Push to right in tool-cell/code-cell labels (direct flex children) */
-.tool-cell-label > .widget-collapse-toggle,
-.code-cell-label > .widget-collapse-toggle {
-    margin-left: auto;
 }
 
 .widget-collapse-toggle:hover {

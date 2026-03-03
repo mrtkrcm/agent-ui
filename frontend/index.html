@@ -7,14 +7,14 @@
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism.min.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
-    <link rel="stylesheet" href="style.css?v=79">
+    <link rel="stylesheet" href="style.css?v=89">
 </head>
 <body>
     <div class="app-container">
         <!-- Tab Bar -->
         <div class="tab-bar">
             <div class="tab active" data-tab-id="0">
-                <span class="tab-title">TASKS</span>
+                <span class="tab-title">MAIN</span>
             </div>
             <div id="dynamicTabs"></div>
             <div class="new-tab-wrapper">
@@ -24,10 +24,10 @@
                 </div>
             </div>
             <div class="tab-bar-spacer"></div>
-            <button class="sessions-btn" id="sessionsBtn">SESSIONS</button>
-            <button class="files-btn" id="filesBtn">FILES</button>
-            <button class="debug-btn" id="debugBtn">DEBUG</button>
-            <button class="settings-btn" id="settingsBtn">SETTINGS</button>
+            <button class="sessions-btn" id="sessionsBtn">sessions</button>
+            <button class="files-btn" id="filesBtn">files</button>
+            <button class="debug-btn" id="debugBtn">debug</button>
+            <button class="settings-btn" id="settingsBtn">settings</button>
         </div>
 
         <!-- Tab Content Area -->
@@ -43,9 +43,10 @@
                     <span><span class="legend-box"></span> agent/tool</span>
                 </div>
                 <div class="sidebar-controls">
-                    <label class="sidebar-checkbox"><input type="checkbox" id="expandAgentsCheckbox"> Expand agents</label>
-                    <label class="sidebar-checkbox"><input type="checkbox" id="showTurnsCheckbox"> Show turns</label>
+                    <label class="sidebar-checkbox"><input type="checkbox" id="expandAgentsCheckbox" checked> Expand agents</label>
+                    <label class="sidebar-checkbox"><input type="checkbox" id="showTurnsCheckbox" checked> Show turns</label>
                 </div>
+                <div class="sidebar-resize-handle" id="sidebarResizeHandle"></div>
             </div>
 
             <!-- Main Content -->
@@ -409,11 +410,6 @@
         </div>
     </div>
 
-    <!-- Session Indicator (top left) -->
-    <div class="session-indicator" id="sessionIndicator" style="display: none;">
-        session: <a id="currentSessionName" onclick="openSessionsPanel()"></a>
-    </div>
-
     <!-- Provider Dialog -->
     <div class="settings-dialog-overlay" id="provider-dialog">
         <div class="settings-dialog">
@@ -483,6 +479,6 @@
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
     <script src="research-ui.js?v=23"></script>
-    <script src="script.js?v=72"></script>
+    <script src="script.js?v=75"></script>
 </body>
 </html>

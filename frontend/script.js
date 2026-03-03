@@ -35,7 +35,7 @@ let activeTabId = 0;
 let currentSession = null;  // Name of the current session
 const collapsedAgents = new Set();  // Track collapsed agent tab IDs
 let researchQueryTabIds = {};  // queryIndex -> virtual tabId for research timeline
-let showAllTurns = false;  // Toggle to show/hide individual assistant dots
+let showAllTurns = true;  // Toggle to show/hide individual assistant dots
 
 // Fetch random isotope name from backend
 async function generateSessionName() {
@@ -111,7 +111,7 @@ function resetLocalState() {
     Object.keys(toolCallIds).forEach(k => delete toolCallIds[k]);
     Object.keys(taskIdToTabId).forEach(k => delete taskIdToTabId[k]);
     researchQueryTabIds = {};
-    showAllTurns = false;
+    showAllTurns = true;
     agentCounters = getDefaultCounters();
 
     // Reset timeline data
@@ -281,6 +281,7 @@ function reopenClosedTab(tabId, notebook) {
             input.addEventListener('input', () => {
                 input.style.height = 'auto';
                 input.style.height = Math.min(input.scrollHeight, 200) + 'px';
+                input.style.overflowY = input.scrollHeight > 200 ? 'auto' : 'hidden';
             });
 
             // Enter to send, Shift+Enter for newline
@@ -700,6 +701,7 @@ function initializeEventListeners() {
         commandInput.addEventListener('input', () => {
             commandInput.style.height = 'auto';
             commandInput.style.height = Math.min(commandInput.scrollHeight, 200) + 'px';
+            commandInput.style.overflowY = commandInput.scrollHeight > 200 ? 'auto' : 'hidden';
         });
 
         // Enter to send, Shift+Enter for newline
@@ -824,6 +826,63 @@ function initializeEventListeners() {
                 const themeValue = themeOption.dataset.theme;
                 document.getElementById('setting-theme-color').value = themeValue;
             }
+        });
+    }
+
+    // Double-click on collapse toggle: collapse/uncollapse all widgets in the same chat
+    document.addEventListener('dblclick', (e) => {
+        const toggle = e.target.closest('.widget-collapse-toggle');
+        if (!toggle) return;
+        e.stopPropagation();
+        const chatContainer = toggle.closest('.chat-container');
+        if (!chatContainer) return;
+        const widgets = chatContainer.querySelectorAll('.tool-cell, .code-cell, .action-widget');
+        if (widgets.length === 0) return;
+        // If clicked widget is now collapsed, collapse all; otherwise uncollapse all
+        const clickedWidget = toggle.closest('.tool-cell, .code-cell, .action-widget');
+        const shouldCollapse = !clickedWidget?.classList.contains('collapsed');
+        widgets.forEach(w => {
+            w.classList.toggle('collapsed', shouldCollapse);
+            const t = w.querySelector('.widget-collapse-toggle');
+            if (t) t.classList.toggle('collapsed', shouldCollapse);
+        });
+    });
+
+    // Resizable sidebar
+    const sidebar = document.getElementById('agentsSidebar');
+    const resizeHandle = document.getElementById('sidebarResizeHandle');
+    if (sidebar && resizeHandle) {
+        const savedWidth = localStorage.getItem('agentui_sidebar_width');
+        if (savedWidth) {
+            const w = parseInt(savedWidth);
+            if (w >= 140 && w <= 400) {
+                sidebar.style.setProperty('--sidebar-width', w + 'px');
+                sidebar.style.width = w + 'px';
+            }
+        }
+
+        let dragging = false;
+        resizeHandle.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            dragging = true;
+            resizeHandle.classList.add('dragging');
+            document.body.style.cursor = 'col-resize';
+            document.body.style.userSelect = 'none';
+        });
+        document.addEventListener('mousemove', (e) => {
+            if (!dragging) return;
+            const w = Math.min(400, Math.max(140, e.clientX));
+            sidebar.style.setProperty('--sidebar-width', w + 'px');
+            sidebar.style.width = w + 'px';
+        });
+        document.addEventListener('mouseup', () => {
+            if (!dragging) return;
+            dragging = false;
+            resizeHandle.classList.remove('dragging');
+            document.body.style.cursor = '';
+            document.body.style.userSelect = '';
+            const w = parseInt(sidebar.style.width);
+            if (w) localStorage.setItem('agentui_sidebar_width', w);
         });
     }
 }
@@ -1248,6 +1307,7 @@ function createAgentTab(type, initialMessage = null, autoSwitch = true, taskId =
             input.addEventListener('input', () => {
                 input.style.height = 'auto';
                 input.style.height = Math.min(input.scrollHeight, 200) + 'px';
+                input.style.overflowY = input.scrollHeight > 200 ? 'auto' : 'hidden';
             });
 
             // Enter to send, Shift+Enter for newline
@@ -2038,8 +2098,9 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         const toolCell = document.createElement('div');
                         toolCell.className = 'tool-cell';
                         toolCell.setAttribute('data-tool-name', data.tool);
+                        const descHtml = description ? `<span class="tool-cell-desc">${escapeHtml(description)}</span>` : '';
                         toolCell.innerHTML = `
-                            <div class="tool-cell-label"><span>${label}</span>${createSpinnerHtml()}<div class="widget-collapse-toggle"></div></div>
+                            <div class="tool-cell-label"><div class="widget-collapse-toggle"></div><span>${label}</span>${descHtml}${createSpinnerHtml()}</div>
                             <div class="tool-cell-input">${escapeHtml(description)}</div>
                         `;
                         toolCell.querySelector('.tool-cell-label').addEventListener('click', () => {
@@ -2280,7 +2341,7 @@ function createCodeCell(chatContainer, code, output, isError, isExecuting = fals
     const spinnerHtml = isExecuting ? createSpinnerHtml() : '';
 
     codeCell.innerHTML = `
-        <div class="code-cell-label"><span>CODE</span>${spinnerHtml}<div class="widget-collapse-toggle"></div></div>
+        <div class="code-cell-label"><div class="widget-collapse-toggle"></div><span>CODE</span>${spinnerHtml}</div>
         <div class="code-cell-code"><pre><code class="language-python">${escapeHtml(code)}</code></pre></div>
         ${outputHtml}
     `;
@@ -2322,8 +2383,9 @@ function createFileTransferCell(chatContainer, type, paths, output, isExecuting 
 
     cell.innerHTML = `
         <div class="action-widget-header">
+            <div class="widget-collapse-toggle"></div>
             <span class="action-widget-type">${label}</span>
-            <div class="action-widget-bar-right">${indicatorHtml}<div class="widget-collapse-toggle"></div></div>
+            <div class="action-widget-bar-right">${indicatorHtml}</div>
         </div>
         <div class="action-widget-body">
             <ul class="transfer-paths">${pathsList}</ul>
@@ -2415,12 +2477,12 @@ function showActionWidget(chatContainer, action, message, targetTabId, taskId = 
     widget.innerHTML = `
         <div class="action-widget-clickable">
             <div class="action-widget-header">
+                <div class="widget-collapse-toggle"></div>
                 <span class="action-widget-type">${action.toUpperCase()}: ${escapeHtml(titleDisplay)}</span>
                 <div class="action-widget-bar-right">
                     <div class="orbit-indicator">
                         <span></span><span></span><span></span>
                     </div>
-                    <div class="widget-collapse-toggle"></div>
                 </div>
             </div>
         </div>
@@ -2947,7 +3009,8 @@ function restoreTabMessages(tabData) {
                     const toolCell = document.createElement('div');
                     toolCell.className = 'tool-cell';
                     toolCell.setAttribute('data-tool-name', msg.toolName || '');
-                    let toolCellHtml = `<div class="tool-cell-label"><span>${escapeHtml(msg.label || '')}</span><div class="widget-collapse-toggle"></div></div>`;
+                    const toolDesc = msg.input ? `<span class="tool-cell-desc">${escapeHtml(msg.input)}</span>` : '';
+                    let toolCellHtml = `<div class="tool-cell-label"><div class="widget-collapse-toggle"></div><span>${escapeHtml(msg.label || '')}</span>${toolDesc}</div>`;
                     toolCellHtml += `<div class="tool-cell-input">${escapeHtml(msg.input || '')}</div>`;
                     if (msg.outputHtml) {
                         toolCellHtml += `<div class="tool-cell-output">${msg.outputHtml}</div>`;
@@ -3056,10 +3119,10 @@ function renderActionWidget(data) {
     widget.innerHTML = `
         <div class="action-widget-clickable">
             <div class="action-widget-header">
+                <div class="widget-collapse-toggle"></div>
                 <span class="action-widget-type">TASK: ${(data.actionType || '').toUpperCase()}</span>
                 <div class="action-widget-bar-right">
                     ${indicatorHtml}
-                    <div class="widget-collapse-toggle"></div>
                 </div>
             </div>
         </div>
@@ -3125,7 +3188,7 @@ function renderCodeCell(data) {
     }
 
     cell.innerHTML = `
-        <div class="code-cell-label"><span>Code</span><div class="widget-collapse-toggle"></div></div>
+        <div class="code-cell-label"><div class="widget-collapse-toggle"></div><span>Code</span></div>
         <div class="code-cell-code">
             <pre><code class="language-python">${escapeHtml(data.code || '')}</code></pre>
         </div>
