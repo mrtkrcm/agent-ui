@@ -1,4 +1,14 @@
-# Productive
+---
+title: Agent UI
+emoji: 🤖
+colorFrom: green
+colorTo: blue
+sdk: docker
+pinned: false
+header: mini
+---
+
+# Agent UI
 
 A multi-tab AI assistant interface with support for chat, code execution, and research workflows.
 
