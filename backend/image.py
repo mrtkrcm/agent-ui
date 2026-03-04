@@ -15,16 +15,10 @@ import re
 import time
 from typing import List, Dict, Optional
 
-try:
-    from .tools import (
-        generate_image, edit_image, read_image_url,
-        execute_generate_image, execute_edit_image, execute_read_image_url,
-    )
-except ImportError:
-    from tools import (
-        generate_image, edit_image, read_image_url,
-        execute_generate_image, execute_edit_image, execute_read_image_url,
-    )
+from .tools import (
+    generate_image, edit_image, read_image_url,
+    execute_generate_image, execute_edit_image, execute_read_image_url,
+)
 
 logger = logging.getLogger(__name__)
 

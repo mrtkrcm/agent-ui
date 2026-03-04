@@ -10,7 +10,7 @@ from typing import List, Dict
 logger = logging.getLogger(__name__)
 
 # Tool definitions derived from agent registry
-from agents import get_tools, get_agent_type_map, get_tool_arg
+from .agents import get_tools, get_agent_type_map, get_tool_arg
 
 TOOLS = get_tools()
 

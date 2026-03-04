@@ -13,7 +13,7 @@ import signal
 import sys
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
-from agents import AGENT_REGISTRY, get_default_counters, get_registry_for_frontend
+from .agents import AGENT_REGISTRY, get_default_counters, get_registry_for_frontend
 
 # Thread pool for running sync generators without blocking the event loop
 # Use daemon threads so they don't block shutdown
@@ -67,10 +67,7 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # For code execution
 try:
     from e2b_code_interpreter import Sandbox
-    try:
-        from .code import stream_code_execution
-    except ImportError:
-        from code import stream_code_execution
+    from .code import stream_code_execution
     from openai import OpenAI
     E2B_AVAILABLE = True
 except ImportError:
@@ -79,10 +76,7 @@ except ImportError:
 
 # For research
 try:
-    try:
-        from .research import stream_research
-    except ImportError:
-        from research import stream_research
+    from .research import stream_research
     RESEARCH_AVAILABLE = True
 except ImportError as e:
     RESEARCH_AVAILABLE = False
@@ -90,10 +84,7 @@ except ImportError as e:
 
 # For command center with tool-based launching
 try:
-    try:
-        from .command import stream_command_center
-    except ImportError:
-        from command import stream_command_center
+    from .command import stream_command_center
     COMMAND_AVAILABLE = True
 except ImportError:
     COMMAND_AVAILABLE = False
@@ -101,10 +92,7 @@ except ImportError:
 
 # For agent with web tools
 try:
-    try:
-        from .agent import stream_agent_execution
-    except ImportError:
-        from agent import stream_agent_execution
+    from .agent import stream_agent_execution
     AGENT_AVAILABLE = True
 except ImportError:
     AGENT_AVAILABLE = False
@@ -112,10 +100,7 @@ except ImportError:
 
 # For image agent with HuggingFace tools
 try:
-    try:
-        from .image import stream_image_execution
-    except ImportError:
-        from image import stream_image_execution
+    from .image import stream_image_execution
     IMAGE_AVAILABLE = True
 except ImportError:
     IMAGE_AVAILABLE = False
@@ -1499,7 +1484,7 @@ Current theme: {name}
 
 def get_system_prompt(agent_type: str, frontend_context: Optional[Dict] = None) -> str:
     """Get system prompt for an agent type with dynamic context appended"""
-    from agents import get_system_prompt as _get_agent_prompt
+    from .agents import get_system_prompt as _get_agent_prompt
     base_prompt = _get_agent_prompt(agent_type) or _get_agent_prompt("command")
     file_tree = get_file_tree_for_prompt()
 

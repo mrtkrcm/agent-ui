@@ -8,7 +8,7 @@ import re
 from typing import List, Dict, Optional
 from e2b_code_interpreter import Sandbox
 
-from tools import execute_code, upload_files, download_files
+from .tools import execute_code, upload_files, download_files
 
 logger = logging.getLogger(__name__)
 
