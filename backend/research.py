@@ -301,7 +301,7 @@ def stream_research(
         # Check for final answer
         answer = parse_answer(assistant_message)
         if answer:
-            yield {"type": "status", "message": "Research complete! Generating report..."}
+            yield {"type": "status", "message": "Research complete! Generating result..."}
 
             # Wrap in <result> tags for compatibility with command center
             result_content = answer

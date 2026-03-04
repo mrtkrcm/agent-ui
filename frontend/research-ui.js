@@ -300,7 +300,7 @@ function createAssessmentMessage(chatContainer, sufficient, missingAspects, find
     if (reasoning) {
         reasoningText = reasoning;
     } else if (sufficient) {
-        reasoningText = `Research complete - ${findingsCount} relevant sources found. Generating final report...`;
+        reasoningText = `Research complete - ${findingsCount} relevant sources found. Generating result...`;
     } else {
         reasoningText = `Continuing research - ${findingsCount} relevant sources found. Missing: ${missingAspects.join(', ')}`;
     }

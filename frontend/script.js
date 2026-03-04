@@ -2076,10 +2076,10 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         `;
                         chatContainer.appendChild(resultDiv);
                         scrollChatToBottom(chatContainer);
-                        // Add report dot to parent research timeline
+                        // Add result dot to parent research timeline
                         const figCount = data.figures ? Object.keys(data.figures).length : 0;
                         const reportDesc = figCount > 0 ? `${figCount} figures` : (data.content?.replace(/<[^>]+>/g, '').trim().substring(0, 60) || 'done');
-                        const resEvIdx = addTimelineEvent(tabId, 'assistant', reportDesc, null, { tag: 'REPORT' });
+                        const resEvIdx = addTimelineEvent(tabId, 'assistant', reportDesc, null, { tag: 'RESULT' });
                         resultDiv.dataset.timelineIndex = resEvIdx;
 
                     } else if (data.type === 'status') {
@@ -2146,7 +2146,7 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         createReportMessage(chatContainer, data.content, data.sources_count, data.websites_visited);
                         scrollChatToBottom(chatContainer);
                         // Add to timeline
-                        const rptEvIdx = addTimelineEvent(tabId, 'assistant', `${data.sources_count || 0} sources, ${data.websites_visited || 0} sites`, null, { tag: 'REPORT' });
+                        const rptEvIdx = addTimelineEvent(tabId, 'assistant', `${data.sources_count || 0} sources, ${data.websites_visited || 0} sites`, null, { tag: 'RESULT' });
                         chatContainer.lastElementChild.dataset.timelineIndex = rptEvIdx;
 
                     } else if (data.type === 'tool_start') {
