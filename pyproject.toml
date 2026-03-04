@@ -12,6 +12,8 @@ dependencies = [
     "openai>=1.12.0",
     "trafilatura>=1.12.2",
     "transformers",
+    "readability-lxml",
+    "markdownify",
 ]
 
 [build-system]
