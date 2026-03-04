@@ -14,6 +14,7 @@ dependencies = [
     "transformers",
     "readability-lxml",
     "markdownify",
+    "Pillow>=10.0.0",
 ]
 
 [project.scripts]
