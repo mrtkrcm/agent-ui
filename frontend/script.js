@@ -92,6 +92,9 @@ let agentCounters = getDefaultCounters();
 // Debounce timer for workspace saving
 let saveWorkspaceTimer = null;
 
+// Abort controllers for in-flight fetch requests (tabId -> AbortController)
+const activeAbortControllers = {};
+
 // Timeline data structure for sidebar
 // Maps tabId -> { type, title, events: [{type: 'user'|'assistant'|'agent', content, childTabId?}], parentTabId?, isGenerating }
 const timelineData = {
@@ -482,7 +485,7 @@ function renderAgentTimeline(tabId, notebook, isNested = false) {
                                         ${childIsGenerating ? `
                                             <div class="agent-progress"><span></span><span></span><span></span></div>
                                         ` : `
-                                            <div class="agent-done"></div>
+                                            <div class="agent-done${childNotebook.aborted ? ' aborted' : ''}"></div>
                                         `}
                                     </div>
                                 </div>
@@ -1516,7 +1519,62 @@ function scrollToTimelineEvent(tabId, eventIndex) {
     });
 }
 
+async function abortAgent(tabId) {
+    // Abort the frontend fetch
+    const controller = activeAbortControllers[tabId];
+    if (controller) {
+        controller.abort();
+    }
+
+    // For command center (tab 0): also abort all generating child tabs
+    if (tabId === 0) {
+        for (const [childId, td] of Object.entries(timelineData)) {
+            if (td.parentTabId === 0 && td.isGenerating) {
+                // Abort frontend fetch
+                const childController = activeAbortControllers[childId];
+                if (childController) {
+                    childController.abort();
+                }
+                // Abort backend agent
+                try {
+                    await fetch('/api/abort', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ agent_id: childId.toString() })
+                    });
+                } catch (e) { /* ignore */ }
+            }
+        }
+        // Unblock command center input and restore SEND button
+        commandInputBlocked = false;
+        pendingAgentLaunches = 0;
+        setCommandCenterStopState(false);
+        const commandInput = document.getElementById('input-command');
+        if (commandInput) {
+            commandInput.disabled = false;
+        }
+    }
+
+    // Tell the backend to set the abort flag for this agent
+    try {
+        await fetch('/api/abort', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ agent_id: tabId.toString() })
+        });
+    } catch (e) {
+        // Ignore abort endpoint errors
+    }
+}
+
 async function sendMessage(tabId) {
+    // If tab is currently generating, abort instead of sending
+    // For command center: also abort if input is blocked (sub-agents still running)
+    if (timelineData[tabId]?.isGenerating || (tabId === 0 && commandInputBlocked)) {
+        abortAgent(tabId);
+        return;
+    }
+
     const content = document.querySelector(`[data-content-id="${tabId}"]`);
     if (!content) return;
 
@@ -1587,6 +1645,9 @@ async function sendMessage(tabId) {
         );
         if (anyChildGenerating || pendingAgentLaunches > 0) {
             commandInputBlocked = true;
+            // Keep STOP button visible and input disabled while children run
+            input.disabled = true;
+            setCommandCenterStopState(true);
         } else {
             input.disabled = false;
             input.focus();
@@ -1598,6 +1659,21 @@ async function sendMessage(tabId) {
 
     // Save workspace state after message exchange completes
     saveWorkspaceDebounced();
+}
+
+function setCommandCenterStopState(showStop) {
+    const content = document.querySelector('[data-content-id="0"]');
+    if (!content) return;
+    const sendBtn = content.querySelector('.input-container button');
+    if (!sendBtn) return;
+    if (showStop) {
+        sendBtn.textContent = 'STOP';
+        sendBtn.classList.add('stop-btn');
+        sendBtn.disabled = false;
+    } else {
+        sendBtn.textContent = 'SEND';
+        sendBtn.classList.remove('stop-btn');
+    }
 }
 
 async function continueCommandCenter() {
@@ -1619,6 +1695,8 @@ async function continueCommandCenter() {
     );
     if (anyChildGenerating || pendingAgentLaunches > 0) {
         commandInputBlocked = true;
+        if (commandInput) commandInput.disabled = true;
+        setCommandCenterStopState(true);
     } else if (commandInput) {
         commandInput.disabled = false;
         commandInput.focus();
@@ -1802,10 +1880,22 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
         ? currentSettings.models?.[currentSettings.imageEditModel]?.modelId || null
         : null;
 
+    // Set up AbortController for this request
+    const abortController = new AbortController();
+    if (tabId !== undefined) {
+        activeAbortControllers[tabId] = abortController;
+    }
+
     try {
+        // Determine parent agent ID for abort propagation
+        const parentAgentId = timelineData[tabId]?.parentTabId != null
+            ? timelineData[tabId].parentTabId.toString()
+            : null;
+
         const response = await fetch(`${backendEndpoint}/chat/stream`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
+            signal: abortController.signal,
             body: JSON.stringify({
                 messages: messages,
                 agent_type: agentType,
@@ -1826,6 +1916,7 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                 research_parallel_workers: currentSettings.researchParallelWorkers || null,
                 research_max_websites: currentSettings.researchMaxWebsites || null,
                 agent_id: tabId.toString(),  // Send unique tab ID for sandbox sessions
+                parent_agent_id: parentAgentId,  // Parent agent ID for abort propagation
                 frontend_context: getFrontendContext()  // Dynamic context for system prompts
             })
         });
@@ -2225,6 +2316,29 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         // Reset current message element so any subsequent thinking starts fresh
                         currentMessageEl = null;
 
+                    } else if (data.type === 'aborted') {
+                        // Agent was aborted by user
+                        hideProgressWidget(chatContainer);
+                        removeRetryIndicator(chatContainer);
+
+                        // Mark the action widget as aborted (show × instead of ✓)
+                        const widget = actionWidgets[tabId];
+                        if (widget) {
+                            const orbitIndicator = widget.querySelector('.orbit-indicator');
+                            if (orbitIndicator) {
+                                const abortedIndicator = document.createElement('div');
+                                abortedIndicator.className = 'done-indicator aborted';
+                                orbitIndicator.replaceWith(abortedIndicator);
+                            }
+                        }
+
+                        // For timeline agent boxes, mark as aborted
+                        if (timelineData[tabId]) {
+                            timelineData[tabId].aborted = true;
+                        }
+
+                        break;  // Stop reading stream
+
                     } else if (data.type === 'done') {
                         // Remove retry indicator on success
                         removeRetryIndicator(chatContainer);
@@ -2299,13 +2413,45 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
         }
     } catch (error) {
         hideProgressWidget(chatContainer);
-        const errorDiv = document.createElement('div');
-        errorDiv.className = 'message assistant';
-        errorDiv.innerHTML = `<div class="message-content" style="color: #c62828;">Connection error: ${escapeHtml(error.message)}</div>`;
-        chatContainer.appendChild(errorDiv);
+        if (error.name === 'AbortError') {
+            // User-initiated abort — show as a result block
+            const abortResultText = 'Generation aborted by user.';
+            const resultDiv = document.createElement('div');
+            resultDiv.className = 'research-report';
+            resultDiv.innerHTML = `
+                <div class="report-header">Result</div>
+                <div class="report-content"><p>${abortResultText}</p></div>
+            `;
+            chatContainer.appendChild(resultDiv);
+
+            // Send abort result to parent action widget (so command center knows it was aborted)
+            updateActionWidgetWithResult(tabId, abortResultText, {}, {});
+
+            // Override the done indicator to show × instead of ✓
+            const widget = actionWidgets[tabId];
+            if (widget) {
+                const doneIndicator = widget.querySelector('.done-indicator');
+                if (doneIndicator) {
+                    doneIndicator.classList.add('aborted');
+                }
+            }
+
+            // Mark timeline data as aborted
+            if (timelineData[tabId]) {
+                timelineData[tabId].aborted = true;
+            }
+        } else {
+            const errorDiv = document.createElement('div');
+            errorDiv.className = 'message assistant';
+            errorDiv.innerHTML = `<div class="message-content" style="color: #c62828;">Connection error: ${escapeHtml(error.message)}</div>`;
+            chatContainer.appendChild(errorDiv);
+        }
         if (tabId) {
             setTabGenerating(tabId, false);
         }
+    } finally {
+        // Clean up abort controller
+        delete activeAbortControllers[tabId];
     }
 }
 
@@ -2697,6 +2843,22 @@ function setTabGenerating(tabId, isGenerating) {
         }, 300);
     }
 
+    // Toggle SEND/STOP button
+    const content = document.querySelector(`[data-content-id="${tabId}"]`);
+    if (content) {
+        const sendBtn = content.querySelector('.input-container button');
+        if (sendBtn) {
+            if (isGenerating) {
+                sendBtn.textContent = 'STOP';
+                sendBtn.classList.add('stop-btn');
+                sendBtn.disabled = false;  // Keep enabled so user can click STOP
+            } else {
+                sendBtn.textContent = 'SEND';
+                sendBtn.classList.remove('stop-btn');
+            }
+        }
+    }
+
     // Update timeline to reflect generating state
     setTimelineGenerating(tabId, isGenerating);
 
@@ -2712,6 +2874,7 @@ function setTabGenerating(tabId, isGenerating) {
         );
         if (!anyStillGenerating && pendingAgentLaunches === 0) {
             commandInputBlocked = false;
+            setCommandCenterStopState(false);
             // Auto-continue: call command center again with agent results now in history
             continueCommandCenter();
         }

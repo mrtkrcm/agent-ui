@@ -93,7 +93,8 @@ def stream_agent_execution(
     model: str,
     messages: List[Dict],
     serper_key: str,
-    extra_params: Optional[Dict] = None
+    extra_params: Optional[Dict] = None,
+    abort_event=None
 ):
     """
     Run the agent tool-calling loop.
@@ -115,6 +116,11 @@ def stream_agent_execution(
     has_result = False
 
     while not done and turns < MAX_TURNS:
+        # Check abort before each turn
+        if abort_event and abort_event.is_set():
+            yield {"type": "aborted"}
+            return
+
         turns += 1
 
         # --- LLM call with retry ---
@@ -145,7 +151,13 @@ def stream_agent_execution(
                         "delay": delay,
                         "message": error_info["message"],
                     }
-                    time.sleep(delay)
+                    if abort_event:
+                        abort_event.wait(delay)
+                        if abort_event.is_set():
+                            yield {"type": "aborted"}
+                            return
+                    else:
+                        time.sleep(delay)
                 else:
                     yield {"type": "error", "content": error_info["message"]}
                     return
@@ -182,6 +194,11 @@ def stream_agent_execution(
         # --- Handle tool calls ---
         if tool_calls:
             for tool_call in tool_calls:
+                # Check abort between tool calls
+                if abort_event and abort_event.is_set():
+                    yield {"type": "aborted"}
+                    return
+
                 func_name = tool_call.function.name
 
                 # Parse arguments

@@ -204,7 +204,7 @@ def download_files_from_sandbox(sbx: Sandbox, files: List[Dict], files_root: str
     return "\n".join(results)
 
 
-def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox, files_root: str = None, extra_params: Optional[Dict] = None):
+def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox, files_root: str = None, extra_params: Optional[Dict] = None, abort_event=None):
     """
     Stream code execution results
 
@@ -226,6 +226,11 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
     has_result = False
 
     while not done and turns < MAX_TURNS:
+        # Check abort before each turn
+        if abort_event and abort_event.is_set():
+            yield {"type": "aborted"}
+            return
+
         turns += 1
 
         # Retry loop for LLM calls
@@ -261,7 +266,13 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
                         "error_type": error_info["type"]
                     }
                     import time
-                    time.sleep(delay)
+                    if abort_event:
+                        abort_event.wait(delay)
+                        if abort_event.is_set():
+                            yield {"type": "aborted"}
+                            return
+                    else:
+                        time.sleep(delay)
                 else:
                     # Final attempt failed or non-retryable error
                     yield {"type": "error", "content": error_info["message"]}
@@ -298,6 +309,11 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
         # Handle tool calls
         if tool_calls:
             for tool_call in tool_calls:
+                # Check abort between tool calls
+                if abort_event and abort_event.is_set():
+                    yield {"type": "aborted"}
+                    return
+
                 if tool_call.function.name == "execute_code":
                     # Parse arguments
                     try:

@@ -56,7 +56,7 @@ def parse_llm_error(error: Exception) -> dict:
     }
 
 
-def stream_command_center(client, model: str, messages: List[Dict], extra_params: dict = None):
+def stream_command_center(client, model: str, messages: List[Dict], extra_params: dict = None, abort_event=None):
     """
     Stream command center responses with agent launching capabilities
 
@@ -67,6 +67,11 @@ def stream_command_center(client, model: str, messages: List[Dict], extra_params
     done = False
 
     while not done and turns < MAX_TURNS:
+        # Check abort before each turn
+        if abort_event and abort_event.is_set():
+            yield {"type": "aborted"}
+            return
+
         turns += 1
 
         # Retry loop for LLM calls
@@ -105,7 +110,13 @@ def stream_command_center(client, model: str, messages: List[Dict], extra_params
                         "error_type": error_info["type"]
                     }
                     import time
-                    time.sleep(delay)
+                    if abort_event:
+                        abort_event.wait(delay)
+                        if abort_event.is_set():
+                            yield {"type": "aborted"}
+                            return
+                    else:
+                        time.sleep(delay)
                 else:
                     # Final attempt failed or non-retryable error
                     yield {"type": "error", "content": error_info["message"]}
@@ -127,6 +138,11 @@ def stream_command_center(client, model: str, messages: List[Dict], extra_params
         # Handle tool calls (agent launches)
         if tool_calls:
             for tool_call in tool_calls:
+                # Check abort between tool calls
+                if abort_event and abort_event.is_set():
+                    yield {"type": "aborted"}
+                    return
+
                 function_name = tool_call.function.name
 
                 # Parse arguments

@@ -16,6 +16,9 @@ dependencies = [
     "markdownify",
 ]
 
+[project.scripts]
+agentui = "backend.main:start"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

@@ -233,6 +233,7 @@ def stream_research(
     sub_agent_model: Optional[str] = None,
     parallel_workers: int = 8,
     max_tool_calls: int = 20,
+    abort_event=None,
     **kwargs
 ):
     """
@@ -264,6 +265,12 @@ def stream_research(
     iterations_without_tool_calls = 0
 
     while tool_call_count < max_tool_calls:
+        # Check abort before each iteration
+        if abort_event and abort_event.is_set():
+            yield {"type": "aborted"}
+            yield {"type": "done"}
+            return
+
         iteration += 1
 
         # Call DR-TULU
@@ -348,6 +355,12 @@ def stream_research(
         search_idx = 0  # Track which search query we're on within this batch
 
         for i, tc in enumerate(tool_calls):
+            # Check abort between tool executions
+            if abort_event and abort_event.is_set():
+                yield {"type": "aborted"}
+                yield {"type": "done"}
+                return
+
             tool_call_count += 1
 
             if tc["name"] == "google_search":

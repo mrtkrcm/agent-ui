@@ -79,7 +79,11 @@ AGENT_REGISTRY = {
             "- Do NOT ask agents to save or create files unless the user explicitly requests it.\n"
             "- NEVER overwrite existing files without explicit user permission.\n"
             "- Each agent has a task_id. Reuse the task_id when a new message relates to an existing agent "
-            "(this preserves context and the Jupyter kernel for code agents)."
+            "(this preserves context and the Jupyter kernel for code agents).\n\n"
+            "## Handling Aborted Agents\n\n"
+            "If an agent's result is 'Generation aborted by user.', the user deliberately stopped it. "
+            "Do NOT automatically re-launch the same task. Instead, briefly acknowledge the abort and "
+            "ask the user what went wrong or how they'd like to proceed."
         ),
         "tool": None,
         "tool_arg": None,

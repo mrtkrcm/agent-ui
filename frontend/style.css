@@ -765,6 +765,18 @@ body {
     transform: rotate(45deg) translate(-1px, -1px);
 }
 
+/* Aborted agent - cross instead of checkmark */
+.agent-done.aborted::before {
+    content: '×';
+    width: auto;
+    height: auto;
+    border: none;
+    transform: none;
+    font-size: 10px;
+    line-height: 1;
+    color: var(--text-secondary);
+}
+
 /* Simple turn - natural height from label, min-height fallback */
 .tl-row.turn {
     min-height: 12px;
@@ -1770,6 +1782,18 @@ pre code [class*="token"] {
     border-top: none;
     border-left: none;
     transform: rotate(45deg) translate(-1px, -1px);
+}
+
+/* Aborted action widget - cross instead of checkmark */
+.action-widget .done-indicator.aborted::before {
+    content: '×';
+    width: auto;
+    height: auto;
+    border: none;
+    transform: none;
+    font-size: 12px;
+    line-height: 1;
+    color: var(--bg-primary);
 }
 
 .action-widget-body {

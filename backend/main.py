@@ -11,6 +11,7 @@ import logging
 import asyncio
 import signal
 import sys
+import threading
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 from .agents import AGENT_REGISTRY, get_default_counters, get_registry_for_frontend
@@ -33,6 +34,39 @@ def signal_handler(signum, frame):
 # Register signal handlers
 signal.signal(signal.SIGINT, signal_handler)
 signal.signal(signal.SIGTERM, signal_handler)
+
+# ============================================
+# Abort Registry
+# ============================================
+# Per-agent abort flags for cooperative cancellation
+_abort_flags: Dict[str, threading.Event] = {}
+_agent_children: Dict[str, set] = {}  # parent_id -> set of child_ids
+
+def register_agent(agent_id: str, parent_id: str = None) -> threading.Event:
+    """Register an agent and return its abort event."""
+    event = threading.Event()
+    _abort_flags[agent_id] = event
+    if parent_id:
+        _agent_children.setdefault(parent_id, set()).add(agent_id)
+    return event
+
+def unregister_agent(agent_id: str):
+    """Clean up abort flag and parent-child mappings."""
+    _abort_flags.pop(agent_id, None)
+    # Remove from parent's children set
+    for children in _agent_children.values():
+        children.discard(agent_id)
+    _agent_children.pop(agent_id, None)
+
+def abort_agent_tree(agent_id: str) -> list:
+    """Recursively abort an agent and all its children. Returns list of aborted IDs."""
+    aborted = []
+    if agent_id in _abort_flags:
+        _abort_flags[agent_id].set()
+        aborted.append(agent_id)
+    for child_id in list(_agent_children.get(agent_id, [])):
+        aborted.extend(abort_agent_tree(child_id))
+    return aborted
 
 # Configure logging to match uvicorn's format
 logging.basicConfig(
@@ -213,7 +247,12 @@ class ChatRequest(BaseModel):
     research_parallel_workers: Optional[int] = None  # Number of parallel workers for research
     research_max_websites: Optional[int] = None  # Max websites to analyze per research session
     agent_id: Optional[str] = None  # Unique agent/tab ID for session management
+    parent_agent_id: Optional[str] = None  # Parent agent ID for abort propagation
     frontend_context: Optional[FrontendContext] = None  # Dynamic context from frontend
+
+
+class AbortRequest(BaseModel):
+    agent_id: str
 
 
 class TitleRequest(BaseModel):
@@ -240,11 +279,19 @@ async def stream_code_agent(
     e2b_key: str,
     session_id: str,
     tab_id: str = "default",
+    parent_agent_id: Optional[str] = None,
     frontend_context: Optional[Dict] = None,
     extra_params: Optional[Dict] = None
 ):
     """Handle code agent with execution capabilities"""
+    abort_event = register_agent(tab_id, parent_agent_id)
+    try:
+        async for chunk in _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, session_id, tab_id, frontend_context, extra_params, abort_event):
+            yield chunk
+    finally:
+        unregister_agent(tab_id)
 
+async def _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, session_id, tab_id, frontend_context, extra_params, abort_event):
     if not E2B_AVAILABLE:
         yield f"data: {json.dumps({'type': 'error', 'content': 'E2B not available. Install with: pip install e2b-code-interpreter'})}\n\n"
         return
@@ -279,7 +326,7 @@ async def stream_code_agent(
 
         def run_sync_generator():
             try:
-                for update in stream_code_execution(client, model, full_messages, sbx, files_root=FILES_ROOT, extra_params=extra_params):
+                for update in stream_code_execution(client, model, full_messages, sbx, files_root=FILES_ROOT, extra_params=extra_params, abort_event=abort_event):
                     loop.call_soon_threadsafe(queue.put_nowait, update)
             finally:
                 loop.call_soon_threadsafe(queue.put_nowait, None)  # Signal completion
@@ -329,7 +376,7 @@ async def stream_code_agent(
 
                 def run_retry_generator():
                     try:
-                        for update in stream_code_execution(client, model, full_messages, sbx, files_root=FILES_ROOT, extra_params=extra_params):
+                        for update in stream_code_execution(client, model, full_messages, sbx, files_root=FILES_ROOT, extra_params=extra_params, abort_event=abort_event):
                             loop.call_soon_threadsafe(retry_queue.put_nowait, update)
                     finally:
                         loop.call_soon_threadsafe(retry_queue.put_nowait, None)
@@ -360,13 +407,21 @@ async def stream_research_agent(
     parallel_workers: Optional[int] = None,
     max_websites: Optional[int] = None,
     tab_id: str = "default",
+    parent_agent_id: Optional[str] = None,
     sub_agent_endpoint: Optional[str] = None,
     sub_agent_token: Optional[str] = None,
     extra_params: Optional[Dict] = None,
     sub_agent_extra_params: Optional[Dict] = None
 ):
     """Handle research agent with web search"""
+    abort_event = register_agent(tab_id, parent_agent_id)
+    try:
+        async for chunk in _stream_research_agent_inner(messages, endpoint, token, model, serper_key, sub_agent_model, parallel_workers, max_websites, tab_id, sub_agent_endpoint, sub_agent_token, extra_params, sub_agent_extra_params, abort_event):
+            yield chunk
+    finally:
+        unregister_agent(tab_id)
 
+async def _stream_research_agent_inner(messages, endpoint, token, model, serper_key, sub_agent_model, parallel_workers, max_websites, tab_id, sub_agent_endpoint, sub_agent_token, extra_params, sub_agent_extra_params, abort_event):
     if not RESEARCH_AVAILABLE:
         yield f"data: {json.dumps({'type': 'error', 'content': 'Research dependencies not available. Install with: pip install trafilatura requests'})}\n\n"
         return
@@ -413,7 +468,7 @@ async def stream_research_agent(
 
         def run_sync_generator():
             try:
-                for update in stream_research(client, model, question, serper_key, max_websites=max_sites, system_prompt=system_prompt, sub_agent_model=analysis_model, parallel_workers=workers, sub_agent_client=sub_agent_client, extra_params=extra_params, sub_agent_extra_params=sub_agent_extra_params):
+                for update in stream_research(client, model, question, serper_key, max_websites=max_sites, system_prompt=system_prompt, sub_agent_model=analysis_model, parallel_workers=workers, sub_agent_client=sub_agent_client, extra_params=extra_params, sub_agent_extra_params=sub_agent_extra_params, abort_event=abort_event):
                     loop.call_soon_threadsafe(queue.put_nowait, update)
             finally:
                 loop.call_soon_threadsafe(queue.put_nowait, None)  # Signal completion
@@ -447,7 +502,14 @@ async def stream_command_center_handler(
     extra_params: Optional[Dict] = None
 ):
     """Handle command center with tool-based agent launching"""
+    abort_event = register_agent(tab_id)
+    try:
+        async for chunk in _stream_command_center_inner(messages, endpoint, token, model, tab_id, extra_params, abort_event):
+            yield chunk
+    finally:
+        unregister_agent(tab_id)
 
+async def _stream_command_center_inner(messages, endpoint, token, model, tab_id, extra_params, abort_event):
     if not COMMAND_AVAILABLE:
         # Fallback to regular chat if command tools not available
         async for chunk in stream_chat_response(messages, endpoint, token, model, "command", tab_id, extra_params):
@@ -474,7 +536,7 @@ async def stream_command_center_handler(
 
         def run_sync_generator():
             try:
-                for update in stream_command_center(client, model, full_messages, extra_params=extra_params):
+                for update in stream_command_center(client, model, full_messages, extra_params=extra_params, abort_event=abort_event):
                     loop.call_soon_threadsafe(queue.put_nowait, update)
             finally:
                 loop.call_soon_threadsafe(queue.put_nowait, None)  # Signal completion
@@ -506,10 +568,18 @@ async def stream_web_agent(
     model: str,
     serper_key: str,
     tab_id: str = "default",
+    parent_agent_id: Optional[str] = None,
     extra_params: Optional[Dict] = None
 ):
     """Handle web agent with tools (search, read, screenshot)"""
+    abort_event = register_agent(tab_id, parent_agent_id)
+    try:
+        async for chunk in _stream_web_agent_inner(messages, endpoint, token, model, serper_key, tab_id, extra_params, abort_event):
+            yield chunk
+    finally:
+        unregister_agent(tab_id)
 
+async def _stream_web_agent_inner(messages, endpoint, token, model, serper_key, tab_id, extra_params, abort_event):
     if not AGENT_AVAILABLE:
         async for chunk in stream_chat_response(messages, endpoint, token, model, "agent", tab_id, extra_params):
             yield chunk
@@ -528,7 +598,7 @@ async def stream_web_agent(
 
         def run_sync_generator():
             try:
-                for update in stream_agent_execution(client, model, full_messages, serper_key, extra_params=extra_params):
+                for update in stream_agent_execution(client, model, full_messages, serper_key, extra_params=extra_params, abort_event=abort_event):
                     loop.call_soon_threadsafe(queue.put_nowait, update)
             finally:
                 loop.call_soon_threadsafe(queue.put_nowait, None)
@@ -559,10 +629,18 @@ async def stream_image_agent(
     image_gen_model: Optional[str] = None,
     image_edit_model: Optional[str] = None,
     tab_id: str = "default",
+    parent_agent_id: Optional[str] = None,
     extra_params: Optional[Dict] = None
 ):
     """Handle image agent with HuggingFace image generation tools"""
+    abort_event = register_agent(tab_id, parent_agent_id)
+    try:
+        async for chunk in _stream_image_agent_inner(messages, endpoint, token, model, hf_token, image_gen_model, image_edit_model, tab_id, extra_params, abort_event):
+            yield chunk
+    finally:
+        unregister_agent(tab_id)
 
+async def _stream_image_agent_inner(messages, endpoint, token, model, hf_token, image_gen_model, image_edit_model, tab_id, extra_params, abort_event):
     if not IMAGE_AVAILABLE:
         yield f"data: {json.dumps({'type': 'error', 'content': 'Image agent not available. Install with: pip install huggingface_hub Pillow'})}\n\n"
         return
@@ -584,7 +662,7 @@ async def stream_image_agent(
 
         def run_sync_generator():
             try:
-                for update in stream_image_execution(client, model, full_messages, hf_token, image_gen_model=image_gen_model, image_edit_model=image_edit_model, extra_params=extra_params):
+                for update in stream_image_execution(client, model, full_messages, hf_token, image_gen_model=image_gen_model, image_edit_model=image_edit_model, extra_params=extra_params, abort_event=abort_event):
                     loop.call_soon_threadsafe(queue.put_nowait, update)
             finally:
                 loop.call_soon_threadsafe(queue.put_nowait, None)
@@ -775,6 +853,14 @@ async def generate_title(request: TitleRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@app.post("/api/abort")
+async def abort_agent(request: AbortRequest):
+    """Abort a running agent and all its children."""
+    aborted = abort_agent_tree(request.agent_id)
+    logger.info(f"Aborted agents: {aborted}")
+    return {"aborted": aborted}
+
+
 @app.post("/api/chat/stream")
 async def chat_stream(request: ChatRequest):
     """Proxy streaming chat to user's configured LLM endpoint"""
@@ -819,6 +905,7 @@ async def chat_stream(request: ChatRequest):
                 e2b_key or "",
                 session_id,
                 tab_id,
+                request.parent_agent_id,
                 frontend_context,
                 request.extra_params
             ),
@@ -847,6 +934,7 @@ async def chat_stream(request: ChatRequest):
                 request.research_parallel_workers,
                 None,
                 tab_id,
+                request.parent_agent_id,
                 sub_agent_endpoint,
                 sub_agent_token,
                 request.extra_params,
@@ -872,6 +960,7 @@ async def chat_stream(request: ChatRequest):
                 request.image_gen_model,
                 request.image_edit_model,
                 tab_id,
+                request.parent_agent_id,
                 request.extra_params
             ),
             media_type="text/event-stream",
@@ -892,6 +981,7 @@ async def chat_stream(request: ChatRequest):
                 request.model or "gpt-4",
                 serper_key or "",
                 tab_id,
+                request.parent_agent_id,
                 request.extra_params
             ),
             media_type="text/event-stream",
