@@ -15,6 +15,7 @@ COPY settings.json .
 EXPOSE 7860
 
 # Run the server
+# HF_TOKEN defaults to LLM_API_KEY if not set separately
 # --config-dir /app to use the bundled settings.json
 # --workspace-dir /app/workspace for session storage
-CMD ["python", "-m", "backend.main", "--port", "7860", "--no-browser", "--config-dir", "/app", "--workspace-dir", "/app/workspace"]
+CMD ["sh", "-c", "HF_TOKEN=${HF_TOKEN:-$LLM_API_KEY} exec python -m backend.main --port 7860 --no-browser --config-dir /app --workspace-dir /app/workspace"]
