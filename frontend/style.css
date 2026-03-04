@@ -2524,12 +2524,12 @@ pre code [class*="token"] {
     color: #f57c00;
 }
 
-.research-report {
+.agent-result {
     margin: 12px 0;
     overflow: hidden;
 }
 
-.report-header {
+.result-header {
     padding: 6px 12px;
     background: var(--theme-accent);
     font-size: 10px;
@@ -2539,7 +2539,7 @@ pre code [class*="token"] {
     letter-spacing: 0.5px;
 }
 
-.report-content {
+.result-content {
     padding: 12px;
     font-size: 12px;
     line-height: 1.6;
@@ -2549,54 +2549,54 @@ pre code [class*="token"] {
     border-top: none;
 }
 
-.report-content h1,
-.report-content h2,
-.report-content h3 {
+.result-content h1,
+.result-content h2,
+.result-content h3 {
     margin-top: 16px;
     margin-bottom: 8px;
     color: var(--text-primary);
     font-weight: 500;
 }
 
-.report-content h1 {
+.result-content h1 {
     font-size: 14px;
 }
 
-.report-content h2 {
+.result-content h2 {
     font-size: 13px;
 }
 
-.report-content h3 {
+.result-content h3 {
     font-size: 12px;
 }
 
-.report-content p {
+.result-content p {
     margin-bottom: 12px;
 }
 
-.report-content ul,
-.report-content ol {
+.result-content ul,
+.result-content ol {
     margin-bottom: 12px;
     padding-left: 24px;
 }
 
-.report-content li {
+.result-content li {
     margin-bottom: 6px;
 }
 
-.report-content img {
+.result-content img {
     max-width: 400px;
     height: auto;
     margin: 8px 0;
     border-radius: 3px;
 }
 
-.report-content strong {
+.result-content strong {
     font-weight: 500;
     color: var(--text-primary);
 }
 
-.report-content a,
+.result-content a,
 .source-analysis a,
 .action-widget-result a {
     color: #1976d2;
@@ -2605,7 +2605,7 @@ pre code [class*="token"] {
     transition: border-color 0.2s;
 }
 
-.report-content a:hover,
+.result-content a:hover,
 .source-analysis a:hover,
 .action-widget-result a:hover {
     border-bottom-color: #1976d2;
@@ -2617,7 +2617,7 @@ pre code [class*="token"] {
 .result-preview-content table,
 .action-widget-result table,
 .action-widget .section-content table,
-.report-content table {
+.result-content table {
     border-collapse: collapse;
     width: 100%;
     margin: 12px 0;
@@ -2632,7 +2632,7 @@ pre code [class*="token"] {
 .result-preview-content table th,
 .action-widget-result table th,
 .action-widget .section-content table th,
-.report-content table th {
+.result-content table th {
     background: var(--bg-tertiary);
     padding: 6px 8px;
     text-align: left;
@@ -2646,7 +2646,7 @@ pre code [class*="token"] {
 .result-preview-content table td,
 .action-widget-result table td,
 .action-widget .section-content table td,
-.report-content table td {
+.result-content table td {
     padding: 6px 8px;
     border-bottom: 1px solid var(--border-subtle);
     color: var(--text-primary);
@@ -2658,7 +2658,7 @@ pre code [class*="token"] {
 .result-preview-content table tr:last-child td,
 .action-widget-result table tr:last-child td,
 .action-widget .section-content table tr:last-child td,
-.report-content table tr:last-child td {
+.result-content table tr:last-child td {
     border-bottom: none;
 }
 
@@ -2667,11 +2667,11 @@ pre code [class*="token"] {
 .result-preview-content table tr:hover,
 .action-widget-result table tr:hover,
 .action-widget .section-content table tr:hover,
-.report-content table tr:hover {
+.result-content table tr:hover {
     background: var(--bg-tertiary);
 }
 
-.report-content code,
+.result-content code,
 .result-preview-content code,
 .action-widget-result code,
 .action-widget .section-content code {
@@ -2683,7 +2683,7 @@ pre code [class*="token"] {
 }
 
 /* Code blocks in reports, result previews, and action widgets */
-.report-content pre,
+.result-content pre,
 .result-preview-content pre,
 .action-widget-result pre,
 .action-widget .section-content pre {
@@ -2696,7 +2696,7 @@ pre code [class*="token"] {
     border: 1px solid var(--border-primary);
 }
 
-.report-content pre code,
+.result-content pre code,
 .result-preview-content pre code,
 .action-widget-result pre code,
 .action-widget .section-content pre code {

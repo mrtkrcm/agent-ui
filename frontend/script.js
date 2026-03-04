@@ -2069,10 +2069,10 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
 
                         // Create result block
                         const resultDiv = document.createElement('div');
-                        resultDiv.className = 'research-report';
+                        resultDiv.className = 'agent-result';
                         resultDiv.innerHTML = `
-                            <div class="report-header">Result</div>
-                            <div class="report-content">${html}</div>
+                            <div class="result-header">Result</div>
+                            <div class="result-content">${html}</div>
                         `;
                         chatContainer.appendChild(resultDiv);
                         scrollChatToBottom(chatContainer);
@@ -2417,10 +2417,10 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
             // User-initiated abort — show as a result block
             const abortResultText = 'Generation aborted by user.';
             const resultDiv = document.createElement('div');
-            resultDiv.className = 'research-report';
+            resultDiv.className = 'agent-result';
             resultDiv.innerHTML = `
-                <div class="report-header">Result</div>
-                <div class="report-content"><p>${abortResultText}</p></div>
+                <div class="result-header">Result</div>
+                <div class="result-content"><p>${abortResultText}</p></div>
             `;
             chatContainer.appendChild(resultDiv);
 
@@ -3191,7 +3191,7 @@ function restoreTabMessages(tabData) {
                     chatContainer.appendChild(preview);
                     break;
 
-                case 'research-report':
+                case 'agent-result':
                     const report = renderResearchReport(msg);
                     chatContainer.appendChild(report);
                     break;
@@ -3222,7 +3222,7 @@ function restoreTabMessages(tabData) {
                                 case 'result-preview':
                                     chatContainer.appendChild(renderResultPreview(part));
                                     break;
-                                case 'research-report':
+                                case 'agent-result':
                                     chatContainer.appendChild(renderResearchReport(part));
                                     break;
                             }
@@ -3380,11 +3380,11 @@ function renderResultPreview(data) {
 
 function renderResearchReport(data) {
     const report = document.createElement('div');
-    report.className = 'research-report';
+    report.className = 'agent-result';
 
     report.innerHTML = `
-        <div class="report-header">Result</div>
-        <div class="report-content">${data.html || parseMarkdown(data.content || '')}</div>
+        <div class="result-header">Result</div>
+        <div class="result-content">${data.html || parseMarkdown(data.content || '')}</div>
     `;
 
     return report;
@@ -3465,7 +3465,7 @@ function serializeTab(tabId, type) {
     if (!chatContainer) return tabData;
 
     // Iterate over ALL direct children of chatContainer in order
-    // Elements can be: .message.user, .message.assistant, .action-widget, .code-cell, .research-report, .system-message, .welcome-message
+    // Elements can be: .message.user, .message.assistant, .action-widget, .code-cell, .agent-result, .system-message, .welcome-message
     for (const child of chatContainer.children) {
         // Skip welcome message and system messages
         if (child.classList.contains('welcome-message') || child.classList.contains('system-message')) {
@@ -3614,11 +3614,11 @@ function serializeTab(tabId, type) {
         }
 
         // Research report (appended directly to chatContainer)
-        if (child.classList.contains('research-report')) {
-            const contentEl = child.querySelector('.report-content');
+        if (child.classList.contains('agent-result')) {
+            const contentEl = child.querySelector('.result-content');
             tabData.messages.push({
                 role: 'assistant',
-                type: 'research-report',
+                type: 'agent-result',
                 content: contentEl?.textContent || '',
                 html: contentEl?.innerHTML || ''
             });

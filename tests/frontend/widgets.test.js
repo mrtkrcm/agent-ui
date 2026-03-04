@@ -197,8 +197,8 @@ describe('Widget Detection Order', () => {
       if (element.classList.contains('code-cell')) {
         return 'code-cell';
       }
-      if (element.classList.contains('research-report')) {
-        return 'research-report';
+      if (element.classList.contains('agent-result')) {
+        return 'agent-result';
       }
       if (element.classList.contains('result-preview')) {
         return 'result-preview';
