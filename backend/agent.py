@@ -64,7 +64,8 @@ def execute_tool(tool_name: str, args: dict, serper_key: str) -> dict:
     elif tool_name == "read_url":
         url = args.get("url", "")
         chunk = args.get("chunk", 0)
-        content = execute_read_url(url, chunk=chunk)
+        use_html = args.get("use_html", False)
+        content = execute_read_url(url, chunk=chunk, use_html=use_html)
         return {
             "content": content,
             "display": {"type": "page", "url": url, "length": len(content), "markdown": content}

@@ -15,6 +15,7 @@ import base64
 import io
 import json
 import logging
+import re
 from typing import List, Dict, Optional
 from urllib.parse import urljoin, urlparse
 
@@ -129,7 +130,7 @@ read_url = {
     "type": "function",
     "function": {
         "name": "read_url",
-        "description": "Fetch a web page and extract its main content as clean markdown. Returns content in chunks of ~10,000 characters. If the page is longer than one chunk, the response will indicate the total number of chunks — call again with a higher chunk number to continue reading.",
+        "description": "Fetch a web page and extract its main content as clean text with images and links. Returns content in chunks of ~10,000 characters. If the page is longer than one chunk, the response will indicate the total number of chunks — call again with a higher chunk number to continue reading. Set html=true to get a stripped-down HTML version of the page — only use this if the default text mode doesn't return enough detail (e.g., missing images, tables, or structured data).",
         "parameters": {
             "type": "object",
             "properties": {
@@ -141,6 +142,11 @@ read_url = {
                     "type": "integer",
                     "description": "Which chunk to read (0-indexed, default: 0). Use this to continue reading a long page.",
                     "default": 0
+                },
+                "use_html": {
+                    "type": "boolean",
+                    "description": "If true, return stripped-down HTML instead of extracted text. Only use when the default mode misses important content like images, tables, or page structure.",
+                    "default": False
                 }
             },
             "required": ["url"]
@@ -206,61 +212,118 @@ _CHUNK_SIZE = 10_000
 _read_url_cache: Dict[str, str] = {}  # url -> full markdown content
 
 
-def _fetch_and_parse_url(url: str) -> str:
-    """Fetch URL and extract main content as markdown with images. Returns full content."""
+def _fetch_html(url: str) -> str:
+    """Fetch raw HTML from URL. Returns HTML string or raises on error."""
+    resp = httpx.get(
+        url,
+        follow_redirects=True,
+        timeout=15,
+        headers={"User-Agent": _USER_AGENT}
+    )
+    if resp.status_code != 200:
+        raise RuntimeError(f"HTTP {resp.status_code} fetching {url}")
+    return resp.text
+
+
+def _extract_text(html: str, url: str) -> str:
+    """Extract main content as text with inline images and links.
+
+    Uses trafilatura (preferred) with fallback to readability+markdownify.
+    """
+    # Try trafilatura first
+    try:
+        import trafilatura
+        text = trafilatura.extract(
+            html, include_images=True, include_tables=True,
+            include_links=True, output_format="txt", url=url,
+        )
+        if text and len(text.strip()) > 50:
+            from bs4 import BeautifulSoup
+            soup = BeautifulSoup(html, "html.parser")
+            title_tag = soup.find("title")
+            title = title_tag.get_text(strip=True) if title_tag else ""
+            body = text.strip()
+            return f"# {title}\n\n{body}" if title and not body.startswith(title) else body
+    except ImportError:
+        pass
+
+    # Fallback: readability + markdownify
     try:
         from readability import Document
         from markdownify import markdownify
     except ImportError:
-        return "Error: readability-lxml and markdownify packages required. Install with: pip install readability-lxml markdownify"
+        return "Error: trafilatura or readability-lxml packages required."
 
-    try:
-        resp = httpx.get(
-            url,
-            follow_redirects=True,
-            timeout=15,
-            headers={"User-Agent": _USER_AGENT}
-        )
-        if resp.status_code != 200:
-            return f"Error: HTTP {resp.status_code} fetching {url}"
+    doc = Document(html)
+    title = doc.title()
+    content_html = doc.summary()
+    md = markdownify(content_html, strip=["script", "style"])
 
-        doc = Document(resp.text)
-        title = doc.title()
-        content_html = doc.summary()
+    def resolve_match(match):
+        img_url = match.group(2)
+        if img_url.startswith(("http://", "https://", "data:")):
+            return match.group(0)
+        return f"![{match.group(1)}]({urljoin(url, img_url)})"
 
-        # Convert to markdown (preserves images as ![alt](src))
-        md = markdownify(content_html, strip=["script", "style"])
-
-        # Resolve relative image URLs to absolute
-        def resolve_url(match):
-            img_url = match.group(2)
-            if img_url.startswith(("http://", "https://", "data:")):
-                return match.group(0)
-            absolute = urljoin(url, img_url)
-            return f"![{match.group(1)}]({absolute})"
-
-        import re
-        md = re.sub(r'!\[([^\]]*)\]\(([^)]+)\)', resolve_url, md)
-
-        # Clean up excessive whitespace
-        md = re.sub(r'\n{3,}', '\n\n', md).strip()
-
-        return f"# {title}\n\n{md}" if title else md
-    except Exception as e:
-        logger.error(f"Read URL error for {url}: {e}")
-        return f"Error reading {url}: {str(e)}"
+    md = re.sub(r'!\[([^\]]*)\]\(([^)]+)\)', resolve_match, md)
+    md = re.sub(r'\n{3,}', '\n\n', md).strip()
+    return f"# {title}\n\n{md}" if title else md
 
 
-def execute_read_url(url: str, chunk: int = 0) -> str:
-    """Fetch URL and return a specific chunk (0-indexed) of the content."""
-    # Use cache if available, otherwise fetch
-    if url in _read_url_cache:
-        full_content = _read_url_cache[url]
+def _extract_html(raw_html: str) -> str:
+    """Return stripped-down HTML preserving structure for inspection.
+
+    Removes scripts/styles/SVGs, strips non-essential attributes,
+    and focuses on the main content area. Capped at 30k chars.
+    """
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(raw_html, "html.parser")
+
+    for tag in soup.find_all(["script", "style", "svg", "noscript", "iframe"]):
+        tag.decompose()
+
+    keep_attrs = {"href", "src", "alt", "title", "class", "id",
+                  "data-src", "srcset", "width", "height", "role"}
+    for tag in soup.find_all(True):
+        if tag.attrs is None:
+            continue
+        attrs = dict(tag.attrs)
+        for attr in attrs:
+            if attr not in keep_attrs:
+                del tag[attr]
+
+    main = (soup.find("main") or soup.find(id="content")
+            or soup.find(class_="mw-body-content")
+            or soup.find(id="mw-content-text") or soup.body)
+
+    result = main.prettify() if main else soup.prettify()
+    result = re.sub(r'\n\s*\n', '\n', result)
+    if len(result) > 30_000:
+        result = result[:30_000] + "\n<!-- truncated at 30k chars -->"
+    return result
+
+
+def execute_read_url(url: str, chunk: int = 0, use_html: bool = False) -> str:
+    """Fetch URL and return a specific chunk (0-indexed) of the content.
+
+    By default extracts clean text with images/links via trafilatura.
+    Set use_html=True to get stripped-down HTML — only use when the default
+    text mode doesn't return enough detail (e.g., missing images, tables,
+    or structured data).
+    """
+    cache_key = f"{url}::{'html' if use_html else 'text'}"
+
+    if cache_key in _read_url_cache:
+        full_content = _read_url_cache[cache_key]
     else:
-        full_content = _fetch_and_parse_url(url)
-        _read_url_cache[url] = full_content
+        try:
+            raw_html = _fetch_html(url)
+            full_content = _extract_html(raw_html) if use_html else _extract_text(raw_html, url)
+        except Exception as e:
+            logger.error(f"Read URL error for {url}: {e}")
+            return f"Error reading {url}: {str(e)}"
+        _read_url_cache[cache_key] = full_content
 
-    # If it's an error message, return directly
     if full_content.startswith("Error"):
         return full_content
 
@@ -268,11 +331,9 @@ def execute_read_url(url: str, chunk: int = 0) -> str:
     total_chunks = max(1, -(-total_len // _CHUNK_SIZE))  # ceil division
     chunk = max(0, min(chunk, total_chunks - 1))
 
-    # Single chunk — return as-is
     if total_chunks == 1:
         return full_content
 
-    # Extract the requested chunk
     start = chunk * _CHUNK_SIZE
     end = start + _CHUNK_SIZE
     chunk_content = full_content[start:end]
