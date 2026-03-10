@@ -3,7 +3,7 @@
 // To add a new agent type, add an entry here and in backend/agents.py
 // ============================================================
 const AGENT_REGISTRY = {
-    command:  { label: 'TASKS',     hasCounter: false, inMenu: false, inLauncher: false, placeholder: 'Enter message...' },
+    command:  { label: 'MAIN',      hasCounter: false, inMenu: false, inLauncher: false, placeholder: 'Enter message...' },
     agent:    { label: 'AGENT',     hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
     code:     { label: 'CODE',      hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
     research: { label: 'RESEARCH',  hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
@@ -1285,6 +1285,11 @@ function createAgentTab(type, initialMessage = null, autoSwitch = true, taskId =
     const dynamicTabs = document.getElementById('dynamicTabs');
     dynamicTabs.appendChild(tab);
 
+    // Hide tab for subagents until the user clicks on them
+    if (!autoSwitch && parentTabId !== null) {
+        tab.style.display = 'none';
+    }
+
     // Create content
     const content = document.createElement('div');
     content.className = 'tab-content';
@@ -1395,6 +1400,7 @@ function switchToTab(tabId) {
             content.classList.add('active');
             activeTabId = tabId;
         } else if (tab) {
+            tab.style.display = '';
             tab.classList.add('active');
             content.classList.add('active');
             activeTabId = tabId;
@@ -1598,6 +1604,7 @@ async function sendMessage(tabId) {
     const userMsg = document.createElement('div');
     userMsg.className = 'message user';
     userMsg.innerHTML = `<div class="message-content">${parseMarkdown(message.trim())}</div>`;
+    linkifyFilePaths(userMsg);
     chatContainer.appendChild(userMsg);
 
     // Add to timeline and tag DOM element for scroll-to-turn
@@ -2371,6 +2378,7 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                                     const messageContent = currentMessageEl.querySelector('.message-content');
                                     if (messageContent) {
                                         messageContent.innerHTML = parseMarkdown(cleanedResponse);
+                                        linkifyFilePaths(messageContent);
                                     }
                                 }
 
@@ -2467,6 +2475,7 @@ function appendToMessage(messageEl, content) {
     const contentEl = messageEl.querySelector('.message-content');
     if (contentEl) {
         contentEl.innerHTML = content;
+        linkifyFilePaths(contentEl);
     }
 }
 
@@ -2518,8 +2527,17 @@ function createFileTransferCell(chatContainer, type, paths, output, isExecuting 
         ? `<div class="orbit-indicator"><span></span><span></span><span></span></div>`
         : `<div class="done-indicator"></div>`;
 
-    // Format paths as list items
-    const pathsList = paths.map(p => `<li>${escapeHtml(p)}</li>`).join('');
+    // Format paths as list items (make local paths clickable for downloads)
+    const pathsList = paths.map(p => {
+        if (type === 'download') {
+            const arrowIdx = p.indexOf(' -> ');
+            if (arrowIdx !== -1) {
+                const localPath = p.substring(arrowIdx + 4);
+                return `<li>${escapeHtml(p.substring(0, arrowIdx + 4))}<a class="transfer-path-link" href="#" data-path="${escapeHtml(localPath)}">${escapeHtml(localPath)}</a></li>`;
+            }
+        }
+        return `<li>${escapeHtml(p)}</li>`;
+    }).join('');
 
     let outputHtml = '';
     if (output && !isExecuting) {
@@ -2542,6 +2560,13 @@ function createFileTransferCell(chatContainer, type, paths, output, isExecuting 
     cell.querySelector('.action-widget-header').addEventListener('click', () => {
         cell.classList.toggle('collapsed');
         cell.querySelector('.widget-collapse-toggle').classList.toggle('collapsed');
+    });
+    // Make download path links clickable to navigate in file explorer
+    cell.querySelectorAll('.transfer-path-link').forEach(link => {
+        link.addEventListener('click', (e) => {
+            e.preventDefault();
+            navigateToFileInExplorer(link.dataset.path);
+        });
     });
     chatContainer.appendChild(cell);
     return cell;
@@ -3135,6 +3160,7 @@ function restoreTabMessages(tabData) {
             const userMsg = document.createElement('div');
             userMsg.className = 'message user';
             userMsg.innerHTML = `<div class="message-content">${parseMarkdown(msg.content || '')}</div>`;
+            linkifyFilePaths(userMsg);
             chatContainer.appendChild(userMsg);
         } else if (msg.role === 'assistant') {
             // New flat structure: each message has a type field
@@ -3374,6 +3400,7 @@ function renderResultPreview(data) {
         <div class="result-preview-label">Result</div>
         <div class="result-preview-content">${data.html || escapeHtml(data.content || '')}</div>
     `;
+    linkifyFilePaths(preview);
 
     return preview;
 }
@@ -3386,6 +3413,7 @@ function renderResearchReport(data) {
         <div class="result-header">Result</div>
         <div class="result-content">${data.html || parseMarkdown(data.content || '')}</div>
     `;
+    linkifyFilePaths(report);
 
     return report;
 }
@@ -4683,6 +4711,7 @@ const filesBtn = document.getElementById('filesBtn');
 const fileTree = document.getElementById('fileTree');
 const showHiddenFiles = document.getElementById('showHiddenFiles');
 const filesRefresh = document.getElementById('filesRefresh');
+const filesUpload = document.getElementById('filesUpload');
 
 // Track expanded folder paths to preserve state on refresh
 let expandedPaths = new Set();
@@ -4749,11 +4778,49 @@ function renderTreeItems(tree, container) {
 
         // Only folders get an icon (arrow), files get empty icon
         const icon = item.type === 'folder' ? (wasExpanded ? '▼' : '▶') : '';
+        const actionBtn = item.type === 'file'
+            ? '<button class="file-tree-action-btn file-download-btn" title="Download">↓</button>'
+            : '<button class="file-tree-action-btn file-upload-btn" title="Upload file here">+</button>';
         lineEl.innerHTML = `
             <span class="file-tree-icon">${icon}</span>
             <span class="file-tree-name">${item.name}</span>
+            <span class="file-tree-actions">${actionBtn}</span>
         `;
         itemEl.appendChild(lineEl);
+
+        // Download button (files)
+        const downloadBtn = lineEl.querySelector('.file-download-btn');
+        if (downloadBtn) {
+            downloadBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                window.open(`/api/files/download?path=${encodeURIComponent(item.path)}`, '_blank');
+            });
+        }
+
+        // Upload button (folders)
+        const uploadBtn = lineEl.querySelector('.file-upload-btn');
+        if (uploadBtn) {
+            uploadBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const input = document.createElement('input');
+                input.type = 'file';
+                input.addEventListener('change', async () => {
+                    if (!input.files.length) return;
+                    const formData = new FormData();
+                    formData.append('file', input.files[0]);
+                    try {
+                        await fetch(`/api/files/upload?folder=${encodeURIComponent(item.path)}`, {
+                            method: 'POST',
+                            body: formData
+                        });
+                        loadFileTree();
+                    } catch (err) {
+                        console.error('Upload failed:', err);
+                    }
+                });
+                input.click();
+            });
+        }
 
         container.appendChild(itemEl);
 
@@ -4828,6 +4895,55 @@ function insertPathIntoInput(path) {
     }
 }
 
+// Linkify inline code elements that match existing file paths
+async function linkifyFilePaths(container) {
+    // Find all inline <code> elements (not inside <pre>)
+    const codeEls = [...container.querySelectorAll('code')].filter(c => !c.closest('pre'));
+    if (codeEls.length === 0) return;
+
+    // Collect candidate paths (must look like a file path)
+    const candidates = new Map(); // normalized path -> code element(s)
+    for (const code of codeEls) {
+        const text = code.textContent.trim();
+        if (!text || text.includes(' ') || text.length > 200) continue;
+        // Must contain a dot (extension) or slash (directory)
+        if (!text.includes('.') && !text.includes('/')) continue;
+        const normalized = text.replace(/^\.\//, '');
+        if (!candidates.has(normalized)) candidates.set(normalized, []);
+        candidates.get(normalized).push(code);
+    }
+    if (candidates.size === 0) return;
+
+    // Check which paths exist on the server
+    try {
+        const resp = await fetch('/api/files/check', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ paths: [...candidates.keys()] })
+        });
+        if (!resp.ok) return;
+        const { existing } = await resp.json();
+
+        for (const path of existing) {
+            for (const code of candidates.get(path) || []) {
+                if (code.closest('.file-path-link')) continue; // already linked
+                const link = document.createElement('a');
+                link.className = 'file-path-link';
+                link.href = '#';
+                link.title = 'Open in file explorer';
+                link.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    navigateToFileInExplorer(path);
+                });
+                code.parentNode.insertBefore(link, code);
+                link.appendChild(code);
+            }
+        }
+    } catch (e) {
+        // Silently fail — linkification is a nice-to-have
+    }
+}
+
 // Helper to show click feedback
 function showClickFeedback(el) {
     const originalColor = el.style.color;
@@ -4835,6 +4951,43 @@ function showClickFeedback(el) {
     setTimeout(() => {
         el.style.color = originalColor;
     }, 300);
+}
+
+// Navigate to a file in the file explorer and highlight it
+function navigateToFileInExplorer(path) {
+    let relPath = path.replace(/^\.\//, '');
+
+    // Open files panel if not already open
+    if (!filesPanel.classList.contains('active')) {
+        filesBtn.click();
+    }
+
+    // Wait for tree to render, then expand parents and highlight
+    setTimeout(() => {
+        const segments = relPath.split('/');
+        let currentPath = '';
+        for (let i = 0; i < segments.length - 1; i++) {
+            currentPath += (i > 0 ? '/' : '') + segments[i];
+            const folderItem = fileTree.querySelector(`.file-tree-item[data-path="${currentPath}"]`);
+            if (folderItem && !folderItem.classList.contains('expanded')) {
+                folderItem.classList.add('expanded');
+                const children = folderItem.querySelector('.file-tree-children');
+                if (children) children.classList.add('expanded');
+                const icon = folderItem.querySelector('.file-tree-icon');
+                if (icon) icon.textContent = '▼';
+                expandedPaths.add(currentPath);
+            }
+        }
+        const targetItem = fileTree.querySelector(`.file-tree-item[data-path="${relPath}"]`);
+        if (targetItem) {
+            targetItem.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const line = targetItem.querySelector('.file-tree-line');
+            if (line) {
+                line.classList.add('file-tree-highlight');
+                setTimeout(() => line.classList.remove('file-tree-highlight'), 2000);
+            }
+        }
+    }, 500);
 }
 
 // Open files panel when FILES button is clicked
@@ -4881,6 +5034,26 @@ if (filesPanelClose) {
 if (filesRefresh) {
     filesRefresh.addEventListener('click', () => {
         loadFileTree();
+    });
+}
+
+// Upload to root directory
+if (filesUpload) {
+    filesUpload.addEventListener('click', () => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.addEventListener('change', async () => {
+            if (!input.files.length) return;
+            const formData = new FormData();
+            formData.append('file', input.files[0]);
+            try {
+                await fetch('/api/files/upload?folder=', { method: 'POST', body: formData });
+                loadFileTree();
+            } catch (err) {
+                console.error('Upload failed:', err);
+            }
+        });
+        input.click();
     });
 }
 

@@ -1934,6 +1934,16 @@ pre code [class*="token"] {
     color: #c62828;
 }
 
+.transfer-path-link {
+    color: var(--theme-accent);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.transfer-path-link:hover {
+    opacity: 0.8;
+}
+
 /* Result Preview in CODE agent */
 .result-preview {
     margin: 16px 0;
@@ -3278,6 +3288,7 @@ pre code [class*="token"] {
     font-weight: bold;
 }
 
+.files-upload-btn,
 .files-refresh-btn {
     background: none;
     border: none;
@@ -3289,6 +3300,7 @@ pre code [class*="token"] {
     transition: background 0.15s;
 }
 
+.files-upload-btn:hover,
 .files-refresh-btn:hover {
     background: rgba(255, 255, 255, 0.2);
 }
@@ -3325,6 +3337,17 @@ pre code [class*="token"] {
     color: var(--text-secondary);
     text-align: center;
     font-size: 10px;
+}
+
+.files-panel-legend {
+    padding: 6px 12px;
+    border-top: 1px solid var(--border-primary);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    font-size: 9px;
+    color: var(--text-muted);
+    flex-shrink: 0;
 }
 
 /* File Tree Styles - matching research tree pattern */
@@ -3439,6 +3462,44 @@ pre code [class*="token"] {
 
 .file-tree-children.expanded {
     display: block;
+}
+
+.file-tree-actions {
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
+.file-tree-action-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 10px;
+    padding: 0 2px;
+    color: var(--text-muted);
+}
+
+.file-tree-action-btn:hover {
+    color: var(--theme-accent);
+}
+
+.file-tree-highlight {
+    background: rgba(var(--theme-accent-rgb), 0.15);
+    border-radius: 3px;
+}
+
+/* Inline code file path links */
+.file-path-link {
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.file-path-link code {
+    border-color: var(--theme-accent) !important;
+    cursor: pointer;
+}
+
+.file-path-link:hover code {
+    background: rgba(var(--theme-accent-rgb), 0.1);
 }
 
 /* Retry Indicator */

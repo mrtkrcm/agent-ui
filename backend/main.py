@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile, File, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -1601,6 +1601,48 @@ async def get_file_tree(show_hidden: bool = False):
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to read file tree: {str(e)}")
+
+
+@app.post("/api/files/check")
+async def check_file_paths(request: Request):
+    """Check which paths exist in the workspace"""
+    data = await request.json()
+    paths = data.get("paths", [])
+    existing = []
+    root = os.path.normpath(FILES_ROOT)
+    for p in paths:
+        full = os.path.normpath(os.path.join(FILES_ROOT, p))
+        if full.startswith(root) and os.path.exists(full):
+            existing.append(p)
+    return {"existing": existing}
+
+
+@app.get("/api/files/download")
+async def download_file(path: str = Query(..., description="Relative path to file")):
+    """Download a file from the workspace to the browser"""
+    full_path = os.path.normpath(os.path.join(FILES_ROOT, path))
+    # Security: ensure path stays within FILES_ROOT
+    if not full_path.startswith(os.path.normpath(FILES_ROOT)):
+        raise HTTPException(status_code=403, detail="Access denied")
+    if not os.path.isfile(full_path):
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(full_path, filename=os.path.basename(full_path))
+
+
+@app.post("/api/files/upload")
+async def upload_file(file: UploadFile = File(...), folder: str = Query("", description="Relative folder path")):
+    """Upload a file from the browser to the workspace"""
+    target_dir = os.path.normpath(os.path.join(FILES_ROOT, folder)) if folder else FILES_ROOT
+    # Security: ensure path stays within FILES_ROOT
+    if not target_dir.startswith(os.path.normpath(FILES_ROOT)):
+        raise HTTPException(status_code=403, detail="Access denied")
+    if not os.path.isdir(target_dir):
+        raise HTTPException(status_code=404, detail="Folder not found")
+    target_path = os.path.join(target_dir, file.filename)
+    with open(target_path, "wb") as f:
+        content = await file.read()
+        f.write(content)
+    return {"success": True, "path": os.path.relpath(target_path, FILES_ROOT)}
 
 
 # ============================================
