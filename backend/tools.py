@@ -218,7 +218,7 @@ def _fetch_html(url: str) -> str:
         url,
         follow_redirects=True,
         timeout=15,
-        headers={"User-Agent": _USER_AGENT}
+        headers={"User-Agent": _USER_AGENT},
     )
     if resp.status_code != 200:
         raise RuntimeError(f"HTTP {resp.status_code} fetching {url}")
@@ -415,23 +415,26 @@ edit_image = {
     }
 }
 
-read_image_url = {
+read_image = {
     "type": "function",
     "function": {
-        "name": "read_image_url",
-        "description": "Download an image from a URL. Returns an image reference name (e.g., 'image_1') that you can see and use with edit_image.",
+        "name": "read_image",
+        "description": "Load an image from a URL or local file path. Returns an image reference name (e.g., 'image_1') that you can see and use with edit_image.",
         "parameters": {
             "type": "object",
             "properties": {
-                "url": {
+                "source": {
                     "type": "string",
-                    "description": "The image URL to download"
+                    "description": "URL (http/https) or local file path (e.g., 'plot.png', 'output/chart.jpg')"
                 }
             },
-            "required": ["url"]
+            "required": ["source"]
         }
     }
 }
+
+# Keep old name as alias for backwards compatibility
+read_image_url = read_image
 
 
 # ============================================================
@@ -478,19 +481,48 @@ def execute_edit_image(prompt: str, source_image_bytes: bytes, hf_token: str, mo
         return None
 
 
-def execute_read_image_url(url: str) -> Optional[str]:
-    """Download image from URL, return base64 string or None on error."""
-    try:
-        resp = httpx.get(
-            url,
-            follow_redirects=True,
-            timeout=15,
-            headers={"User-Agent": _USER_AGENT}
-        )
-        if resp.status_code != 200:
-            logger.error(f"Read image URL error: HTTP {resp.status_code} for {url}")
+def execute_read_image(source: str, files_root: str = None) -> Optional[str]:
+    """Load image from URL or local file path, return base64 string or None on error."""
+    import os
+
+    # Check if it's a URL
+    if source.startswith(("http://", "https://")):
+        try:
+            resp = httpx.get(
+                source,
+                follow_redirects=True,
+                timeout=15,
+                headers={"User-Agent": _USER_AGENT}
+            )
+            if resp.status_code != 200:
+                logger.error(f"Read image error: HTTP {resp.status_code} for {source}")
+                return None
+            return base64.b64encode(resp.content).decode("utf-8")
+        except Exception as e:
+            logger.error(f"Read image URL error for {source}: {e}")
             return None
-        return base64.b64encode(resp.content).decode("utf-8")
+
+    # Local file path
+    if files_root:
+        full_path = os.path.normpath(os.path.join(files_root, source))
+        # Security: ensure path stays within files_root
+        if not full_path.startswith(os.path.normpath(files_root)):
+            logger.error(f"Read image error: path escapes files_root: {source}")
+            return None
+    else:
+        full_path = os.path.abspath(source)
+
+    try:
+        if not os.path.isfile(full_path):
+            logger.error(f"Read image error: file not found: {full_path}")
+            return None
+        with open(full_path, "rb") as f:
+            return base64.b64encode(f.read()).decode("utf-8")
     except Exception as e:
-        logger.error(f"Read image URL error for {url}: {e}")
+        logger.error(f"Read image file error for {full_path}: {e}")
         return None
+
+
+# Keep old name as alias
+def execute_read_image_url(url: str) -> Optional[str]:
+    return execute_read_image(url)

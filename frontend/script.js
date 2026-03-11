@@ -832,6 +832,17 @@ function initializeEventListeners() {
                 });
             }
             renderTimeline();
+            // Also collapse/expand action-widgets in the main chat
+            document.querySelectorAll('.action-widget').forEach(w => {
+                const toggle = w.querySelector('.widget-collapse-toggle');
+                if (expandAgentsCheckbox.checked) {
+                    w.classList.remove('collapsed');
+                    if (toggle) toggle.classList.remove('collapsed');
+                } else {
+                    w.classList.add('collapsed');
+                    if (toggle) toggle.classList.add('collapsed');
+                }
+            });
         });
     }
 
@@ -2266,7 +2277,8 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                             'screenshot_url': 'SCREENSHOT',
                             'generate_image': 'GENERATE',
                             'edit_image': 'EDIT',
-                            'read_image_url': 'LOAD IMAGE'
+                            'read_image_url': 'LOAD IMAGE',
+                            'read_image': 'LOAD IMAGE'
                         };
                         const toolDescriptions = {
                             'web_search': data.args?.query || '',
@@ -2274,7 +2286,8 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                             'screenshot_url': data.args?.url || '',
                             'generate_image': data.args?.prompt || '',
                             'edit_image': `${data.args?.prompt || ''} (from ${data.args?.source || ''})`,
-                            'read_image_url': data.args?.url || ''
+                            'read_image_url': data.args?.url || '',
+                            'read_image': data.args?.source || ''
                         };
                         const label = toolLabels[data.tool] || data.tool.toUpperCase();
                         const description = toolDescriptions[data.tool] || '';
@@ -2354,10 +2367,10 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                             }
                         } else if (data.tool === 'screenshot_url' && data.image) {
                             outputHtml = `<img src="data:image/png;base64,${data.image}" alt="Screenshot" class="screenshot-img" />`;
-                        } else if ((data.tool === 'generate_image' || data.tool === 'edit_image' || data.tool === 'read_image_url') && data.image) {
+                        } else if ((data.tool === 'generate_image' || data.tool === 'edit_image' || data.tool === 'read_image_url' || data.tool === 'read_image') && data.image) {
                             const imgName = data.image_name || 'image';
                             outputHtml = `<img src="data:image/png;base64,${data.image}" alt="${escapeHtml(imgName)}" class="generated-img" />`;
-                        } else if ((data.tool === 'generate_image' || data.tool === 'edit_image' || data.tool === 'read_image_url') && !data.image) {
+                        } else if ((data.tool === 'generate_image' || data.tool === 'edit_image' || data.tool === 'read_image_url' || data.tool === 'read_image') && !data.image) {
                             outputHtml = `<div class="tool-cell-read-summary">Failed to process image</div>`;
                         }
 

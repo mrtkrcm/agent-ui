@@ -714,17 +714,18 @@ async def stream_image_agent(
     image_edit_model: Optional[str] = None,
     tab_id: str = "default",
     parent_agent_id: Optional[str] = None,
-    extra_params: Optional[Dict] = None
+    extra_params: Optional[Dict] = None,
+    files_root: str = None
 ):
     """Handle image agent with HuggingFace image generation tools"""
     abort_event = register_agent(tab_id, parent_agent_id)
     try:
-        async for chunk in _stream_image_agent_inner(messages, endpoint, token, model, hf_token, image_gen_model, image_edit_model, tab_id, extra_params, abort_event):
+        async for chunk in _stream_image_agent_inner(messages, endpoint, token, model, hf_token, image_gen_model, image_edit_model, tab_id, extra_params, abort_event, files_root):
             yield chunk
     finally:
         unregister_agent(tab_id)
 
-async def _stream_image_agent_inner(messages, endpoint, token, model, hf_token, image_gen_model, image_edit_model, tab_id, extra_params, abort_event):
+async def _stream_image_agent_inner(messages, endpoint, token, model, hf_token, image_gen_model, image_edit_model, tab_id, extra_params, abort_event, files_root=None):
     if not IMAGE_AVAILABLE:
         yield f"data: {json.dumps({'type': 'error', 'content': 'Image agent not available. Install with: pip install huggingface_hub Pillow'})}\n\n"
         return
@@ -746,7 +747,7 @@ async def _stream_image_agent_inner(messages, endpoint, token, model, hf_token, 
 
         def run_sync_generator():
             try:
-                for update in stream_image_execution(client, model, full_messages, hf_token, image_gen_model=image_gen_model, image_edit_model=image_edit_model, extra_params=extra_params, abort_event=abort_event):
+                for update in stream_image_execution(client, model, full_messages, hf_token, image_gen_model=image_gen_model, image_edit_model=image_edit_model, extra_params=extra_params, abort_event=abort_event, files_root=files_root):
                     loop.call_soon_threadsafe(queue.put_nowait, update)
             finally:
                 loop.call_soon_threadsafe(queue.put_nowait, None)
@@ -1053,7 +1054,8 @@ async def chat_stream(raw_request: Request, request: ChatRequest):
                 request.image_edit_model,
                 uk_tab_id,
                 user_key(user_id, request.parent_agent_id) if request.parent_agent_id else None,
-                request.extra_params
+                request.extra_params,
+                files_root=files_root
             ),
             media_type="text/event-stream",
             headers={

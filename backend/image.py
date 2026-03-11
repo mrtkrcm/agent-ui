@@ -16,13 +16,13 @@ import time
 from typing import List, Dict, Optional
 
 from .tools import (
-    generate_image, edit_image, read_image_url,
-    execute_generate_image, execute_edit_image, execute_read_image_url,
+    generate_image, edit_image, read_image,
+    execute_generate_image, execute_edit_image, execute_read_image,
 )
 
 logger = logging.getLogger(__name__)
 
-TOOLS = [generate_image, edit_image, read_image_url]
+TOOLS = [generate_image, edit_image, read_image]
 
 # Max dimension for images sent to the VLM context (keeps token count manageable)
 VLM_IMAGE_MAX_DIM = 512
@@ -82,7 +82,7 @@ def parse_llm_error(error: Exception) -> dict:
     return {"message": error_str, "retryable": retryable}
 
 
-def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, image_counter: int, default_gen_model: str = None, default_edit_model: str = None) -> dict:
+def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, image_counter: int, default_gen_model: str = None, default_edit_model: str = None, files_root: str = None) -> dict:
     """
     Execute a tool by name and return result dict.
 
@@ -122,12 +122,12 @@ def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, i
         source = args.get("source", "")
         model = args.get("model") or default_edit_model or "black-forest-labs/FLUX.1-Kontext-dev"
 
-        # Resolve source: image store reference or URL
+        # Resolve source: image store reference, URL, or local path
         source_bytes = None
         if source in image_store:
             source_bytes = base64.b64decode(image_store[source])
-        elif source.startswith(("http://", "https://")):
-            source_base64 = execute_read_image_url(source)
+        else:
+            source_base64 = execute_read_image(source, files_root=files_root)
             if source_base64:
                 source_bytes = base64.b64decode(source_base64)
 
@@ -158,25 +158,25 @@ def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, i
                 "image_counter": image_counter,
             }
 
-    elif tool_name == "read_image_url":
-        url = args.get("url", "")
-        base64_png = execute_read_image_url(url)
+    elif tool_name in ("read_image", "read_image_url"):
+        source = args.get("source") or args.get("url", "")
+        base64_png = execute_read_image(source, files_root=files_root)
 
         if base64_png:
             image_counter += 1
             name = f"image_{image_counter}"
             image_store[name] = base64_png
             return {
-                "content": f"Image downloaded successfully as '{name}'. The image is attached.",
+                "content": f"Image loaded successfully as '{name}'. The image is attached.",
                 "image": base64_png,
                 "image_name": name,
-                "display": {"type": "read_image", "url": url, "image_name": name},
+                "display": {"type": "read_image", "url": source, "image_name": name},
                 "image_counter": image_counter,
             }
         else:
             return {
-                "content": f"Failed to download image from {url}. The URL may be invalid or inaccessible.",
-                "display": {"type": "read_image_error", "url": url},
+                "content": f"Failed to load image from '{source}'. Check that the path or URL is correct.",
+                "display": {"type": "read_image_error", "url": source},
                 "image_counter": image_counter,
             }
 
@@ -195,7 +195,8 @@ def stream_image_execution(
     image_gen_model: Optional[str] = None,
     image_edit_model: Optional[str] = None,
     extra_params: Optional[Dict] = None,
-    abort_event=None
+    abort_event=None,
+    files_root: str = None
 ):
     """
     Run the image agent tool-calling loop.
@@ -330,7 +331,7 @@ def stream_image_execution(
                 }
 
                 # Execute tool
-                result = execute_tool(func_name, args, hf_token, image_store, image_counter, default_gen_model=image_gen_model, default_edit_model=image_edit_model)
+                result = execute_tool(func_name, args, hf_token, image_store, image_counter, default_gen_model=image_gen_model, default_edit_model=image_edit_model, files_root=files_root)
                 image_counter = result.get("image_counter", image_counter)
 
                 # Build tool response message for LLM
@@ -344,8 +345,6 @@ def stream_image_execution(
                 else:
                     tool_response_content = result["content"]
 
-                tool_response_str = tool_response_content if isinstance(tool_response_content, str) else json.dumps(tool_response_content)
-
                 # Add to message history
                 messages.append({
                     "role": "assistant",
@@ -355,7 +354,7 @@ def stream_image_execution(
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tool_call.id,
-                    "content": tool_response_str
+                    "content": tool_response_content
                 })
 
                 # Signal tool result to frontend
@@ -364,7 +363,7 @@ def stream_image_execution(
                     "tool": func_name,
                     "tool_call_id": tool_call.id,
                     "result": result.get("display", {}),
-                    "response": tool_response_str,
+                    "response": result.get("content", ""),
                 }
                 if result.get("image"):
                     tool_result_event["image"] = result["image"]
