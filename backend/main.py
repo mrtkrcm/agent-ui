@@ -163,7 +163,8 @@ def get_user_id(request: Request) -> str:
     """Get user ID from request. Returns '' in single-user mode."""
     if not MULTI_USER:
         return ''
-    return request.headers.get('x-session-id', 'anonymous')
+    # Check header first (from apiFetch), then query param (from window.open)
+    return request.headers.get('x-session-id') or request.query_params.get('session_id') or 'anonymous'
 
 
 def get_user_files_root(user_id: str) -> str:
