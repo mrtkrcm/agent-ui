@@ -701,16 +701,22 @@ function updateUserIndicator() {
 
 // Initialize
 document.addEventListener('DOMContentLoaded', async () => {
-    // Check if multi-user mode is enabled
-    try {
-        const configResp = await fetch('/api/config');
-        const config = await configResp.json();
-        IS_MULTI_USER = config.multiUser;
-        if (config.multiUser && !SESSION_ID) {
-            await showUsernameOverlay();
+    // Check if multi-user mode is enabled (retry if server not ready yet)
+    for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+            const configResp = await fetch('/api/config');
+            const config = await configResp.json();
+            IS_MULTI_USER = config.multiUser;
+            if (config.multiUser && !SESSION_ID) {
+                await showUsernameOverlay();
+            }
+            break;
+        } catch (e) {
+            if (attempt < 4) {
+                await new Promise(r => setTimeout(r, 1000));
+            }
+            // After all retries fail, continue in single-user mode
         }
-    } catch (e) {
-        // Config endpoint not available, continue in single-user mode
     }
 
     await loadSettings();
