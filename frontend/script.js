@@ -1,4 +1,20 @@
 // ============================================================
+// Multi-user session management
+// ============================================================
+let SESSION_ID = localStorage.getItem('agentui_username') || '';
+
+function apiFetch(url, options = {}) {
+    if (SESSION_ID) {
+        options.headers = { ...options.headers, 'X-Session-ID': SESSION_ID };
+    }
+    return fetch(url, options);
+}
+
+function sanitizeUsername(name) {
+    return name.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9\-]/g, '').substring(0, 30);
+}
+
+// ============================================================
 // Agent Type Registry — single source of truth for the frontend
 // To add a new agent type, add an entry here and in backend/agents.py
 // ============================================================
@@ -40,7 +56,7 @@ let showAllTurns = true;  // Toggle to show/hide individual assistant dots
 // Fetch random isotope name from backend
 async function generateSessionName() {
     try {
-        const response = await fetch('/api/sessions/random-name');
+        const response = await apiFetch('/api/sessions/random-name');
         const data = await response.json();
         return data.name;
     } catch (error) {
@@ -619,12 +635,89 @@ function updateTimelineLines() {
     });
 }
 
+let IS_MULTI_USER = false;
+
+function showUsernameOverlay() {
+    return new Promise(resolve => {
+        const overlay = document.getElementById('usernameOverlay');
+        const input = document.getElementById('usernameInput');
+        const submit = document.getElementById('usernameSubmit');
+        const warning = document.getElementById('usernameWarning');
+        if (!overlay) { resolve(); return; }
+        overlay.style.display = 'flex';
+        input.value = '';
+        warning.style.display = 'none';
+        input.focus();
+
+        // Check if username exists on input change (debounced)
+        let checkTimeout;
+        const checkExists = async () => {
+            const name = sanitizeUsername(input.value);
+            if (!name) { warning.style.display = 'none'; return; }
+            try {
+                const resp = await fetch(`/api/user/exists/${encodeURIComponent(name)}`);
+                const data = await resp.json();
+                if (data.exists) {
+                    warning.textContent = `"${name}" already has a workspace — you'll share it`;
+                    warning.style.display = 'block';
+                } else {
+                    warning.style.display = 'none';
+                }
+            } catch { warning.style.display = 'none'; }
+        };
+        input.oninput = () => { clearTimeout(checkTimeout); checkTimeout = setTimeout(checkExists, 300); };
+
+        const doSubmit = () => {
+            const name = sanitizeUsername(input.value);
+            if (!name) return;
+            SESSION_ID = name;
+            localStorage.setItem('agentui_username', name);
+            overlay.style.display = 'none';
+            updateUserIndicator();
+            input.oninput = null;
+            resolve();
+        };
+        submit.onclick = doSubmit;
+        input.onkeydown = (e) => { if (e.key === 'Enter') doSubmit(); };
+    });
+}
+
+function updateUserIndicator() {
+    const indicator = document.getElementById('userIndicator');
+    const nameEl = document.getElementById('userIndicatorName');
+    if (!indicator || !nameEl) return;
+    if (IS_MULTI_USER && SESSION_ID) {
+        nameEl.textContent = SESSION_ID;
+        indicator.title = 'Click to switch user';
+        indicator.style.display = 'flex';
+        indicator.onclick = async () => {
+            await showUsernameOverlay();
+            window.location.reload();
+        };
+    } else {
+        indicator.style.display = 'none';
+    }
+}
+
 // Initialize
 document.addEventListener('DOMContentLoaded', async () => {
+    // Check if multi-user mode is enabled
+    try {
+        const configResp = await fetch('/api/config');
+        const config = await configResp.json();
+        IS_MULTI_USER = config.multiUser;
+        if (config.multiUser && !SESSION_ID) {
+            await showUsernameOverlay();
+        }
+    } catch (e) {
+        // Config endpoint not available, continue in single-user mode
+    }
+
     await loadSettings();
     applyTheme(settings.themeColor || 'forest');
     initializeEventListeners();
     initializeSessionListeners();
+    updateUserIndicator();
 
     // Always show session selector on load (don't auto-resume last session)
     const sessionsData = await fetchSessions();
@@ -896,7 +989,7 @@ function initializeEventListeners() {
 
 async function fetchSessions() {
     try {
-        const response = await fetch('/api/sessions');
+        const response = await apiFetch('/api/sessions');
         if (response.ok) {
             return await response.json();
         }
@@ -970,7 +1063,7 @@ async function onSessionSelected(sessionName) {
 
 async function createSession(name) {
     try {
-        const response = await fetch('/api/sessions', {
+        const response = await apiFetch('/api/sessions', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ name })
@@ -992,7 +1085,7 @@ async function createSession(name) {
 
 async function selectSession(name) {
     try {
-        const response = await fetch('/api/sessions/select', {
+        const response = await apiFetch('/api/sessions/select', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ name })
@@ -1015,7 +1108,7 @@ async function selectSession(name) {
 
 async function renameSession(oldName, newName) {
     try {
-        const response = await fetch('/api/sessions/rename', {
+        const response = await apiFetch('/api/sessions/rename', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ oldName, newName })
@@ -1108,7 +1201,7 @@ async function deleteSession(sessionName) {
     }
 
     try {
-        const response = await fetch(`/api/sessions/${encodeURIComponent(sessionName)}`, {
+        const response = await apiFetch(`/api/sessions/${encodeURIComponent(sessionName)}`, {
             method: 'DELETE'
         });
 
@@ -1543,7 +1636,7 @@ async function abortAgent(tabId) {
                 }
                 // Abort backend agent
                 try {
-                    await fetch('/api/abort', {
+                    await apiFetch('/api/abort', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ agent_id: childId.toString() })
@@ -1563,7 +1656,7 @@ async function abortAgent(tabId) {
 
     // Tell the backend to set the abort flag for this agent
     try {
-        await fetch('/api/abort', {
+        await apiFetch('/api/abort', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ agent_id: tabId.toString() })
@@ -1719,7 +1812,7 @@ async function generateAgentTitle(tabId, query) {
     const modelToUse = currentSettings.model || 'gpt-4';
 
     try {
-        const response = await fetch(`${backendEndpoint}/generate-title`, {
+        const response = await apiFetch(`${backendEndpoint}/generate-title`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1899,7 +1992,7 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
             ? timelineData[tabId].parentTabId.toString()
             : null;
 
-        const response = await fetch(`${backendEndpoint}/chat/stream`, {
+        const response = await apiFetch(`${backendEndpoint}/chat/stream`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             signal: abortController.signal,
@@ -2794,7 +2887,7 @@ async function updateActionWidgetWithResult(tabId, resultContent, figures, image
         }
 
         // Also send to backend (non-blocking)
-        fetch('/api/conversation/add-tool-response', {
+        apiFetch('/api/conversation/add-tool-response', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -3043,7 +3136,7 @@ function parseMarkdown(text) {
 
 async function loadWorkspace() {
     try {
-        const response = await fetch('/api/workspace');
+        const response = await apiFetch('/api/workspace');
         if (response.ok) {
             const workspace = await response.json();
             console.log('Workspace loaded:', workspace);
@@ -3679,7 +3772,7 @@ function saveWorkspaceDebounced() {
     saveWorkspaceTimer = setTimeout(async () => {
         try {
             const workspace = serializeWorkspace();
-            const response = await fetch('/api/workspace', {
+            const response = await apiFetch('/api/workspace', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(workspace)
@@ -3779,7 +3872,7 @@ async function loadSettings() {
 
     // Try to load from backend API (file-based) first
     try {
-        const response = await fetch('/api/settings');
+        const response = await apiFetch('/api/settings');
         if (response.ok) {
             loadedSettings = await response.json();
             console.log('Settings loaded from file:', loadedSettings);
@@ -3813,7 +3906,7 @@ async function loadSettings() {
             loadedSettings = migrateSettings(loadedSettings);
             // Save migrated settings
             try {
-                await fetch('/api/settings', {
+                await apiFetch('/api/settings', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(loadedSettings)
@@ -4193,7 +4286,7 @@ async function saveSettings() {
 
     // Save to backend API (file-based) first
     try {
-        const response = await fetch('/api/settings', {
+        const response = await apiFetch('/api/settings', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(settings)
@@ -4464,7 +4557,7 @@ async function startSandbox(tabId) {
     }
 
     try {
-        const response = await fetch(`${backendEndpoint}/sandbox/start`, {
+        const response = await apiFetch(`${backendEndpoint}/sandbox/start`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -4504,7 +4597,7 @@ async function stopSandbox(tabId) {
     const backendEndpoint = '/api';
 
     try {
-        await fetch(`${backendEndpoint}/sandbox/stop`, {
+        await apiFetch(`${backendEndpoint}/sandbox/stop`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -4624,7 +4717,7 @@ async function loadDebugMessages() {
         const activeTab = document.querySelector('.tab.active');
         const tabId = activeTab ? activeTab.dataset.tabId : '0';
 
-        const response = await fetch(`/api/debug/messages/${tabId}`);
+        const response = await apiFetch(`/api/debug/messages/${tabId}`);
 
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
@@ -4721,7 +4814,7 @@ let filesRoot = '';
 async function loadFileTree() {
     const showHidden = showHiddenFiles?.checked || false;
     try {
-        const response = await fetch(`/api/files?show_hidden=${showHidden}`);
+        const response = await apiFetch(`/api/files?show_hidden=${showHidden}`);
         if (response.ok) {
             const data = await response.json();
             filesRoot = data.root;
@@ -4793,7 +4886,7 @@ function renderTreeItems(tree, container) {
         if (downloadBtn) {
             downloadBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                window.open(`/api/files/download?path=${encodeURIComponent(item.path)}`, '_blank');
+                window.open(`/api/files/download?path=${encodeURIComponent(item.path)}${SESSION_ID ? '&session_id=' + encodeURIComponent(SESSION_ID) : ''}`, '_blank');
             });
         }
 
@@ -4809,7 +4902,7 @@ function renderTreeItems(tree, container) {
                     const formData = new FormData();
                     formData.append('file', input.files[0]);
                     try {
-                        await fetch(`/api/files/upload?folder=${encodeURIComponent(item.path)}`, {
+                        await apiFetch(`/api/files/upload?folder=${encodeURIComponent(item.path)}`, {
                             method: 'POST',
                             body: formData
                         });
@@ -4916,7 +5009,7 @@ async function linkifyFilePaths(container) {
 
     // Check which paths exist on the server
     try {
-        const resp = await fetch('/api/files/check', {
+        const resp = await apiFetch('/api/files/check', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ paths: [...candidates.keys()] })
@@ -5047,7 +5140,7 @@ if (filesUpload) {
             const formData = new FormData();
             formData.append('file', input.files[0]);
             try {
-                await fetch('/api/files/upload?folder=', { method: 'POST', body: formData });
+                await apiFetch('/api/files/upload?folder=', { method: 'POST', body: formData });
                 loadFileTree();
             } catch (err) {
                 console.error('Upload failed:', err);

@@ -2,6 +2,11 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
+# Install Rust hf CLI for bucket sync
+RUN apt-get update && apt-get install -y curl && \
+    curl -LsSf https://hf.co/cli/install.sh | bash && \
+    apt-get clean && rm -rf /var/lib/apt/lists/*
+
 # Install dependencies
 COPY pyproject.toml .
 RUN pip install --no-cache-dir .
@@ -14,8 +19,12 @@ COPY settings.json .
 # HF Spaces uses port 7860
 EXPOSE 7860
 
-# Run the server
-# HF_TOKEN defaults to LLM_API_KEY if not set separately
-# --config-dir /app to use the bundled settings.json
-# --workspace-dir /app/workspace for session storage
-CMD ["sh", "-c", "HF_TOKEN=${HF_TOKEN:-$LLM_API_KEY} exec python -m backend.main --port 7860 --no-browser --config-dir /app --workspace-dir /app/workspace"]
+# HF_BUCKET: bucket path (e.g. lvwerra/agentui-storage) — sync only if set
+# HF_BUCKET_TOKEN: HF token for bucket auth
+CMD ["sh", "-c", "\
+  if [ -n \"$HF_BUCKET\" ] && [ -n \"$HF_BUCKET_TOKEN\" ]; then \
+    HF_TOKEN=$HF_BUCKET_TOKEN hf buckets sync hf://buckets/$HF_BUCKET /app/workspace || true; \
+    (while true; do sleep 60; HF_TOKEN=$HF_BUCKET_TOKEN hf buckets sync /app/workspace hf://buckets/$HF_BUCKET 2>&1 | tail -1; done) & \
+  fi && \
+  HF_TOKEN=${HF_TOKEN:-$LLM_API_KEY} exec python -m backend.main --port 7860 --no-browser --config-dir /app --workspace-dir /app/workspace --multi-user \
+"]

@@ -152,6 +152,88 @@ MESSAGE_HISTORY: Dict[str, List[Dict]] = {}
 # Structure: {tab_id: [messages...]}
 CONVERSATION_HISTORY: Dict[str, List[Dict]] = {}
 
+# Multi-user isolation
+MULTI_USER = False
+USERS_ROOT = None  # Set to FILES_ROOT/users/ when multi-user enabled
+USER_SESSIONS: Dict[str, str] = {}  # user_id -> current_session_name
+USER_WORKSPACE_FILES: Dict[str, str] = {}  # user_id -> workspace_file_path
+
+
+def get_user_id(request: Request) -> str:
+    """Get user ID from request. Returns '' in single-user mode."""
+    if not MULTI_USER:
+        return ''
+    return request.headers.get('x-session-id', 'anonymous')
+
+
+def get_user_files_root(user_id: str) -> str:
+    if not MULTI_USER:
+        return FILES_ROOT
+    user_dir = os.path.join(USERS_ROOT, user_id)
+    os.makedirs(user_dir, exist_ok=True)
+    return user_dir
+
+
+def get_user_sessions_root(user_id: str) -> str:
+    root = get_user_files_root(user_id)
+    sessions_dir = os.path.join(root, "sessions")
+    os.makedirs(sessions_dir, exist_ok=True)
+    return sessions_dir
+
+
+def get_user_settings_file(user_id: str) -> str:
+    if not MULTI_USER:
+        return SETTINGS_FILE
+    user_dir = os.path.join(USERS_ROOT, user_id)
+    os.makedirs(user_dir, exist_ok=True)
+    user_settings = os.path.join(user_dir, "settings.json")
+    # Copy default settings for new users
+    if not os.path.exists(user_settings) and os.path.exists(SETTINGS_FILE):
+        import shutil
+        shutil.copy2(SETTINGS_FILE, user_settings)
+    return user_settings
+
+
+def get_user_current_session(user_id: str) -> Optional[str]:
+    if not MULTI_USER:
+        return CURRENT_SESSION
+    return USER_SESSIONS.get(user_id)
+
+
+def set_user_current_session(user_id: str, session_name: Optional[str]):
+    global CURRENT_SESSION
+    if not MULTI_USER:
+        CURRENT_SESSION = session_name
+    else:
+        if session_name is None:
+            USER_SESSIONS.pop(user_id, None)
+        else:
+            USER_SESSIONS[user_id] = session_name
+
+
+def get_user_workspace_file(user_id: str) -> Optional[str]:
+    if not MULTI_USER:
+        return WORKSPACE_FILE
+    return USER_WORKSPACE_FILES.get(user_id)
+
+
+def set_user_workspace_file(user_id: str, path: Optional[str]):
+    global WORKSPACE_FILE
+    if not MULTI_USER:
+        WORKSPACE_FILE = path
+    else:
+        if path is None:
+            USER_WORKSPACE_FILES.pop(user_id, None)
+        else:
+            USER_WORKSPACE_FILES[user_id] = path
+
+
+def user_key(user_id: str, key: str) -> str:
+    """Prefix a dict key with user_id for isolation."""
+    if not user_id:
+        return key
+    return f"{user_id}:{key}"
+
 
 async def safe_stream_wrapper(generator):
     """
@@ -281,17 +363,18 @@ async def stream_code_agent(
     tab_id: str = "default",
     parent_agent_id: Optional[str] = None,
     frontend_context: Optional[Dict] = None,
-    extra_params: Optional[Dict] = None
+    extra_params: Optional[Dict] = None,
+    files_root: str = None
 ):
     """Handle code agent with execution capabilities"""
     abort_event = register_agent(tab_id, parent_agent_id)
     try:
-        async for chunk in _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, session_id, tab_id, frontend_context, extra_params, abort_event):
+        async for chunk in _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, session_id, tab_id, frontend_context, extra_params, abort_event, files_root):
             yield chunk
     finally:
         unregister_agent(tab_id)
 
-async def _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, session_id, tab_id, frontend_context, extra_params, abort_event):
+async def _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, session_id, tab_id, frontend_context, extra_params, abort_event, files_root=None):
     if not E2B_AVAILABLE:
         yield f"data: {json.dumps({'type': 'error', 'content': 'E2B not available. Install with: pip install e2b-code-interpreter'})}\n\n"
         return
@@ -326,7 +409,7 @@ async def _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, se
 
         def run_sync_generator():
             try:
-                for update in stream_code_execution(client, model, full_messages, sbx, files_root=FILES_ROOT, extra_params=extra_params, abort_event=abort_event):
+                for update in stream_code_execution(client, model, full_messages, sbx, files_root=files_root or FILES_ROOT, extra_params=extra_params, abort_event=abort_event):
                     loop.call_soon_threadsafe(queue.put_nowait, update)
             finally:
                 loop.call_soon_threadsafe(queue.put_nowait, None)  # Signal completion
@@ -376,7 +459,7 @@ async def _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, se
 
                 def run_retry_generator():
                     try:
-                        for update in stream_code_execution(client, model, full_messages, sbx, files_root=FILES_ROOT, extra_params=extra_params, abort_event=abort_event):
+                        for update in stream_code_execution(client, model, full_messages, sbx, files_root=files_root or FILES_ROOT, extra_params=extra_params, abort_event=abort_event):
                             loop.call_soon_threadsafe(retry_queue.put_nowait, update)
                     finally:
                         loop.call_soon_threadsafe(retry_queue.put_nowait, None)
@@ -854,15 +937,17 @@ async def generate_title(request: TitleRequest):
 
 
 @app.post("/api/abort")
-async def abort_agent(request: AbortRequest):
+async def abort_agent(raw_request: Request, request: AbortRequest):
     """Abort a running agent and all its children."""
-    aborted = abort_agent_tree(request.agent_id)
+    user_id = get_user_id(raw_request)
+    uk_agent_id = user_key(user_id, request.agent_id)
+    aborted = abort_agent_tree(uk_agent_id)
     logger.info(f"Aborted agents: {aborted}")
     return {"aborted": aborted}
 
 
 @app.post("/api/chat/stream")
-async def chat_stream(request: ChatRequest):
+async def chat_stream(raw_request: Request, request: ChatRequest):
     """Proxy streaming chat to user's configured LLM endpoint"""
 
     logger.debug(f"Chat stream request: agent_type={request.agent_type}")
@@ -873,11 +958,16 @@ async def chat_stream(request: ChatRequest):
     if not request.endpoint:
         raise HTTPException(status_code=400, detail="LLM endpoint is required")
 
+    # Multi-user isolation
+    user_id = get_user_id(raw_request)
+    files_root = get_user_files_root(user_id)
+
     # Convert Pydantic models to dicts
     messages = [{"role": msg.role, "content": msg.content} for msg in request.messages]
 
-    # Get tab_id for debugging
+    # Get tab_id for debugging (prefixed with user_id for dict isolation)
     tab_id = request.agent_id or "0"
+    uk_tab_id = user_key(user_id, tab_id)
 
     # Convert frontend_context to dict if provided
     frontend_context = request.frontend_context.model_dump() if request.frontend_context else None
@@ -893,8 +983,8 @@ async def chat_stream(request: ChatRequest):
 
     # Route to code execution handler
     if request.agent_type == "code":
-        # Use agent_id as session key, fallback to "default" if not provided
-        session_id = request.agent_id or "default"
+        # Use user-prefixed agent_id as session key for sandbox isolation
+        session_id = user_key(user_id, request.agent_id or "default")
 
         return StreamingResponse(
             stream_code_agent(
@@ -904,10 +994,11 @@ async def chat_stream(request: ChatRequest):
                 request.model or "gpt-4",
                 e2b_key or "",
                 session_id,
-                tab_id,
-                request.parent_agent_id,
+                uk_tab_id,
+                user_key(user_id, request.parent_agent_id) if request.parent_agent_id else None,
                 frontend_context,
-                request.extra_params
+                request.extra_params,
+                files_root=files_root
             ),
             media_type="text/event-stream",
             headers={
@@ -933,8 +1024,8 @@ async def chat_stream(request: ChatRequest):
                 request.research_sub_agent_model,
                 request.research_parallel_workers,
                 None,
-                tab_id,
-                request.parent_agent_id,
+                uk_tab_id,
+                user_key(user_id, request.parent_agent_id) if request.parent_agent_id else None,
                 sub_agent_endpoint,
                 sub_agent_token,
                 request.extra_params,
@@ -959,8 +1050,8 @@ async def chat_stream(request: ChatRequest):
                 hf_token or "",
                 request.image_gen_model,
                 request.image_edit_model,
-                tab_id,
-                request.parent_agent_id,
+                uk_tab_id,
+                user_key(user_id, request.parent_agent_id) if request.parent_agent_id else None,
                 request.extra_params
             ),
             media_type="text/event-stream",
@@ -980,8 +1071,8 @@ async def chat_stream(request: ChatRequest):
                 token,
                 request.model or "gpt-4",
                 serper_key or "",
-                tab_id,
-                request.parent_agent_id,
+                uk_tab_id,
+                user_key(user_id, request.parent_agent_id) if request.parent_agent_id else None,
                 request.extra_params
             ),
             media_type="text/event-stream",
@@ -1000,7 +1091,7 @@ async def chat_stream(request: ChatRequest):
                 request.endpoint,
                 token,
                 request.model or "gpt-4",
-                tab_id,
+                uk_tab_id,
                 request.extra_params
             ),
             media_type="text/event-stream",
@@ -1019,7 +1110,7 @@ async def chat_stream(request: ChatRequest):
             token,
             request.model or "gpt-4",
             request.agent_type,
-            tab_id,
+            uk_tab_id,
             request.extra_params
         ),
         media_type="text/event-stream",
@@ -1032,9 +1123,10 @@ async def chat_stream(request: ChatRequest):
 
 
 @app.post("/api/sandbox/start")
-async def start_sandbox(request: SandboxRequest):
+async def start_sandbox(raw_request: Request, request: SandboxRequest):
     """Start a sandbox for a code agent session"""
-    session_id = request.session_id
+    user_id = get_user_id(raw_request)
+    session_id = user_key(user_id, request.session_id)
     e2b_key = request.e2b_key
 
     if not E2B_AVAILABLE:
@@ -1043,7 +1135,7 @@ async def start_sandbox(request: SandboxRequest):
     if not e2b_key:
         return {"success": False, "error": "E2B API key required"}
 
-    if not session_id:
+    if not request.session_id:
         return {"success": False, "error": "Session ID required"}
 
     try:
@@ -1076,11 +1168,12 @@ async def start_sandbox(request: SandboxRequest):
 
 
 @app.post("/api/sandbox/stop")
-async def stop_sandbox(request: SandboxStopRequest):
+async def stop_sandbox(raw_request: Request, request: SandboxStopRequest):
     """Stop a sandbox for a code agent session"""
-    session_id = request.session_id
+    user_id = get_user_id(raw_request)
+    session_id = user_key(user_id, request.session_id)
 
-    if not session_id:
+    if not request.session_id:
         return {"success": False, "error": "Session ID required"}
 
     if session_id in SANDBOXES:
@@ -1095,11 +1188,13 @@ async def stop_sandbox(request: SandboxStopRequest):
 
 
 @app.post("/api/conversation/add-tool-response")
-async def add_tool_response(request: dict):
+async def add_tool_response(raw_request: Request, request: dict):
     """Add a tool response to the conversation history when an agent returns a result"""
     global CONVERSATION_HISTORY
 
+    user_id = get_user_id(raw_request)
     tab_id = request.get("tab_id", "0")
+    uk_tab_id = user_key(user_id, tab_id)
     tool_call_id = request.get("tool_call_id")
     content = request.get("content")
 
@@ -1107,11 +1202,11 @@ async def add_tool_response(request: dict):
         return {"success": False, "error": "tool_call_id and content are required"}
 
     # Initialize if needed
-    if tab_id not in CONVERSATION_HISTORY:
-        CONVERSATION_HISTORY[tab_id] = []
+    if uk_tab_id not in CONVERSATION_HISTORY:
+        CONVERSATION_HISTORY[uk_tab_id] = []
 
     # Add tool response to conversation history
-    CONVERSATION_HISTORY[tab_id].append({
+    CONVERSATION_HISTORY[uk_tab_id].append({
         "role": "tool",
         "tool_call_id": tool_call_id,
         "content": content
@@ -1121,10 +1216,12 @@ async def add_tool_response(request: dict):
 
 
 @app.get("/api/debug/messages/{tab_id}")
-async def get_debug_messages(tab_id: str):
+async def get_debug_messages(request: Request, tab_id: str):
     """Get the message history for a specific tab for debugging"""
-    if tab_id in MESSAGE_HISTORY:
-        return {"calls": MESSAGE_HISTORY[tab_id]}
+    user_id = get_user_id(request)
+    uk_tab_id = user_key(user_id, tab_id)
+    if uk_tab_id in MESSAGE_HISTORY:
+        return {"calls": MESSAGE_HISTORY[uk_tab_id]}
     return {"calls": []}
 
 
@@ -1162,7 +1259,7 @@ FILES_EXCLUDE = {
     'node_modules', '__pycache__', '.git', '.pytest_cache',
     'env', 'venv', 'env312', '.venv', 'dist', 'build',
     '.egg-info', '.tox', '.coverage', 'htmlcov',
-    'test-results', 'playwright-report', 'sessions'
+    'test-results', 'playwright-report', 'sessions', 'users'
 }
 
 def set_settings_file(path: str):
@@ -1188,17 +1285,34 @@ def set_files_root(directory: str):
     FILES_ROOT = directory
 
 
+@app.get("/api/config")
+async def get_config():
+    """Return server configuration flags for the frontend"""
+    return {"multiUser": MULTI_USER}
+
+
+@app.get("/api/user/exists/{username}")
+async def check_user_exists(username: str):
+    """Check if a user directory already exists (multi-user mode only)"""
+    if not MULTI_USER or not USERS_ROOT:
+        return {"exists": False}
+    user_dir = os.path.join(USERS_ROOT, username)
+    return {"exists": os.path.isdir(user_dir)}
+
+
 @app.get("/api/settings")
-async def get_settings():
+async def get_settings(request: Request):
     """Read settings from settings.json file"""
+    user_id = get_user_id(request)
+    settings_file = get_user_settings_file(user_id)
     try:
-        if os.path.exists(SETTINGS_FILE):
-            with open(SETTINGS_FILE, "r") as f:
+        if os.path.exists(settings_file):
+            with open(settings_file, "r") as f:
                 settings = json.load(f)
             # Migrate old "notebooks" key to "agents"
             if "notebooks" in settings and "agents" not in settings:
                 settings["agents"] = settings.pop("notebooks")
-            settings["_settingsPath"] = SETTINGS_FILE
+            settings["_settingsPath"] = settings_file
             return settings
         else:
             # Return default settings if file doesn't exist
@@ -1212,10 +1326,12 @@ async def get_settings():
 
 
 @app.post("/api/settings")
-async def save_settings(settings: dict):
+async def save_settings(request: Request, settings: dict):
     """Save settings to settings.json file"""
+    user_id = get_user_id(request)
+    settings_file = get_user_settings_file(user_id)
     try:
-        with open(SETTINGS_FILE, "w") as f:
+        with open(settings_file, "w") as f:
             json.dump(settings, f, indent=2)
         return {"success": True}
     except Exception as e:
@@ -1226,17 +1342,18 @@ async def save_settings(settings: dict):
 # Session Management
 # ============================================
 
-def get_session_path(session_name: str) -> str:
+def get_session_path(session_name: str, sessions_root: str = None) -> str:
     """Get the full path for a session folder"""
-    return os.path.join(SESSIONS_ROOT, session_name)
+    return os.path.join(sessions_root or SESSIONS_ROOT, session_name)
 
 
-def list_sessions() -> list:
+def list_sessions(sessions_root: str = None) -> list:
     """List all available sessions"""
+    root = sessions_root or SESSIONS_ROOT
     sessions = []
-    if os.path.exists(SESSIONS_ROOT):
-        for name in os.listdir(SESSIONS_ROOT):
-            session_path = os.path.join(SESSIONS_ROOT, name)
+    if os.path.exists(root):
+        for name in os.listdir(root):
+            session_path = os.path.join(root, name)
             workspace_file = os.path.join(session_path, "workspace.json")
             if os.path.isdir(session_path) and os.path.exists(workspace_file):
                 # Get modification time
@@ -1250,30 +1367,37 @@ def list_sessions() -> list:
     return sessions
 
 
-def select_session(session_name: str) -> bool:
-    """Select a session and update global paths"""
-    global CURRENT_SESSION, WORKSPACE_FILE, FILES_ROOT, CONVERSATION_HISTORY, MESSAGE_HISTORY
-
-    session_path = get_session_path(session_name)
+def select_session(session_name: str, user_id: str = '') -> bool:
+    """Select a session and update paths (per-user in multi-user mode)"""
+    sessions_root = get_user_sessions_root(user_id)
+    session_path = get_session_path(session_name, sessions_root)
     workspace_file = os.path.join(session_path, "workspace.json")
 
     if not os.path.exists(session_path):
         return False
 
-    CURRENT_SESSION = session_name
-    WORKSPACE_FILE = workspace_file
+    set_user_current_session(user_id, session_name)
+    set_user_workspace_file(user_id, workspace_file)
     # FILES_ROOT stays at the original working directory (not session-specific)
 
     # Clear backend state when switching sessions
-    CONVERSATION_HISTORY.clear()
-    MESSAGE_HISTORY.clear()
+    # In multi-user mode, only clear keys belonging to this user
+    if MULTI_USER and user_id:
+        prefix = f"{user_id}:"
+        for d in (CONVERSATION_HISTORY, MESSAGE_HISTORY):
+            keys_to_remove = [k for k in d if k.startswith(prefix)]
+            for k in keys_to_remove:
+                del d[k]
+    else:
+        CONVERSATION_HISTORY.clear()
+        MESSAGE_HISTORY.clear()
 
     return True
 
 
-def create_session(session_name: str) -> bool:
+def create_session(session_name: str, sessions_root: str = None) -> bool:
     """Create a new session folder with default workspace"""
-    session_path = get_session_path(session_name)
+    session_path = get_session_path(session_name, sessions_root)
 
     if os.path.exists(session_path):
         return False  # Session already exists
@@ -1306,18 +1430,22 @@ async def api_random_session_name():
 
 
 @app.get("/api/sessions")
-async def api_list_sessions():
+async def api_list_sessions(request: Request):
     """List all available sessions"""
+    user_id = get_user_id(request)
+    sessions_root = get_user_sessions_root(user_id)
     return {
-        "sessions": list_sessions(),
-        "current": CURRENT_SESSION,
-        "sessionsRoot": SESSIONS_ROOT
+        "sessions": list_sessions(sessions_root),
+        "current": get_user_current_session(user_id),
+        "sessionsRoot": sessions_root
     }
 
 
 @app.post("/api/sessions")
-async def api_create_session(data: dict):
+async def api_create_session(request: Request, data: dict):
     """Create a new session"""
+    user_id = get_user_id(request)
+    sessions_root = get_user_sessions_root(user_id)
     name = data.get("name", "").strip()
     if not name:
         raise HTTPException(status_code=400, detail="Session name is required")
@@ -1327,31 +1455,34 @@ async def api_create_session(data: dict):
     if not safe_name:
         raise HTTPException(status_code=400, detail="Invalid session name")
 
-    if not create_session(safe_name):
+    if not create_session(safe_name, sessions_root):
         raise HTTPException(status_code=409, detail="Session already exists")
 
     # Auto-select the new session
-    select_session(safe_name)
+    select_session(safe_name, user_id)
 
     return {"success": True, "name": safe_name}
 
 
 @app.post("/api/sessions/select")
-async def api_select_session(data: dict):
+async def api_select_session(request: Request, data: dict):
     """Select an existing session"""
+    user_id = get_user_id(request)
     name = data.get("name", "").strip()
     if not name:
         raise HTTPException(status_code=400, detail="Session name is required")
 
-    if not select_session(name):
+    if not select_session(name, user_id):
         raise HTTPException(status_code=404, detail="Session not found")
 
     return {"success": True, "name": name}
 
 
 @app.post("/api/sessions/rename")
-async def api_rename_session(data: dict):
+async def api_rename_session(request: Request, data: dict):
     """Rename a session"""
+    user_id = get_user_id(request)
+    sessions_root = get_user_sessions_root(user_id)
     old_name = data.get("oldName", "").strip()
     new_name = data.get("newName", "").strip()
 
@@ -1363,8 +1494,8 @@ async def api_rename_session(data: dict):
     if not safe_new_name:
         raise HTTPException(status_code=400, detail="Invalid new session name")
 
-    old_path = get_session_path(old_name)
-    new_path = get_session_path(safe_new_name)
+    old_path = get_session_path(old_name, sessions_root)
+    new_path = get_session_path(safe_new_name, sessions_root)
 
     if not os.path.exists(old_path):
         raise HTTPException(status_code=404, detail="Session not found")
@@ -1375,30 +1506,31 @@ async def api_rename_session(data: dict):
     os.rename(old_path, new_path)
 
     # Update current session if it was renamed
-    global CURRENT_SESSION, WORKSPACE_FILE
-    if CURRENT_SESSION == old_name:
-        CURRENT_SESSION = safe_new_name
-        WORKSPACE_FILE = os.path.join(new_path, "workspace.json")
+    if get_user_current_session(user_id) == old_name:
+        set_user_current_session(user_id, safe_new_name)
+        set_user_workspace_file(user_id, os.path.join(new_path, "workspace.json"))
 
     return {"success": True, "name": safe_new_name}
 
 
 @app.delete("/api/sessions/{session_name}")
-async def api_delete_session(session_name: str):
+async def api_delete_session(request: Request, session_name: str):
     """Delete a session"""
     import shutil
+
+    user_id = get_user_id(request)
+    sessions_root = get_user_sessions_root(user_id)
 
     if not session_name:
         raise HTTPException(status_code=400, detail="Session name is required")
 
-    session_path = get_session_path(session_name)
+    session_path = get_session_path(session_name, sessions_root)
 
     if not os.path.exists(session_path):
         raise HTTPException(status_code=404, detail="Session not found")
 
     # Don't allow deleting the current session
-    global CURRENT_SESSION
-    if CURRENT_SESSION == session_name:
+    if get_user_current_session(user_id) == session_name:
         raise HTTPException(status_code=400, detail="Cannot delete the currently active session")
 
     # Delete the session folder
@@ -1430,13 +1562,15 @@ def get_default_workspace():
 
 
 @app.get("/api/workspace")
-async def get_workspace():
+async def get_workspace(request: Request):
     """Load workspace state from workspace.json file"""
-    if WORKSPACE_FILE is None:
+    user_id = get_user_id(request)
+    workspace_file = get_user_workspace_file(user_id)
+    if workspace_file is None:
         raise HTTPException(status_code=400, detail="No session selected")
     try:
-        if os.path.exists(WORKSPACE_FILE):
-            with open(WORKSPACE_FILE, "r") as f:
+        if os.path.exists(workspace_file):
+            with open(workspace_file, "r") as f:
                 workspace = json.load(f)
             return workspace
         else:
@@ -1447,12 +1581,14 @@ async def get_workspace():
 
 
 @app.post("/api/workspace")
-async def save_workspace(workspace: dict):
+async def save_workspace(request: Request, workspace: dict):
     """Save workspace state to workspace.json file"""
-    if WORKSPACE_FILE is None:
+    user_id = get_user_id(request)
+    workspace_file = get_user_workspace_file(user_id)
+    if workspace_file is None:
         raise HTTPException(status_code=400, detail="No session selected")
     try:
-        with open(WORKSPACE_FILE, "w") as f:
+        with open(workspace_file, "w") as f:
             json.dump(workspace, f, indent=2)
         return {"success": True}
     except Exception as e:
@@ -1460,13 +1596,15 @@ async def save_workspace(workspace: dict):
 
 
 @app.post("/api/workspace/clear")
-async def clear_workspace():
+async def clear_workspace(request: Request):
     """Clear workspace and start fresh"""
-    if WORKSPACE_FILE is None:
+    user_id = get_user_id(request)
+    workspace_file = get_user_workspace_file(user_id)
+    if workspace_file is None:
         raise HTTPException(status_code=400, detail="No session selected")
     try:
         default_workspace = get_default_workspace()
-        with open(WORKSPACE_FILE, "w") as f:
+        with open(workspace_file, "w") as f:
             json.dump(default_workspace, f, indent=2)
         return {"success": True, "workspace": default_workspace}
     except Exception as e:
@@ -1477,9 +1615,10 @@ async def clear_workspace():
 # File Tree API
 # ============================================
 
-def build_file_tree(root_path: str, show_hidden: bool = False) -> list:
+def build_file_tree(root_path: str, show_hidden: bool = False, files_root: str = None) -> list:
     """Build a file tree structure from a directory"""
     tree = []
+    base_root = files_root or FILES_ROOT
 
     try:
         entries = sorted(os.listdir(root_path))
@@ -1496,10 +1635,10 @@ def build_file_tree(root_path: str, show_hidden: bool = False) -> list:
             continue
 
         full_path = os.path.join(root_path, entry)
-        rel_path = os.path.relpath(full_path, FILES_ROOT)
+        rel_path = os.path.relpath(full_path, base_root)
 
         if os.path.isdir(full_path):
-            children = build_file_tree(full_path, show_hidden)
+            children = build_file_tree(full_path, show_hidden, base_root)
             tree.append({
                 "name": entry,
                 "type": "folder",
@@ -1591,12 +1730,14 @@ def get_system_prompt(agent_type: str, frontend_context: Optional[Dict] = None) 
 
 
 @app.get("/api/files")
-async def get_file_tree(show_hidden: bool = False):
+async def get_file_tree(request: Request, show_hidden: bool = False):
     """Get file tree structure for the working directory"""
+    user_id = get_user_id(request)
+    files_root = get_user_files_root(user_id)
     try:
-        tree = build_file_tree(FILES_ROOT, show_hidden)
+        tree = build_file_tree(files_root, show_hidden, files_root)
         return {
-            "root": FILES_ROOT,
+            "root": files_root,
             "tree": tree
         }
     except Exception as e:
@@ -1606,23 +1747,27 @@ async def get_file_tree(show_hidden: bool = False):
 @app.post("/api/files/check")
 async def check_file_paths(request: Request):
     """Check which paths exist in the workspace"""
+    user_id = get_user_id(request)
+    files_root = get_user_files_root(user_id)
     data = await request.json()
     paths = data.get("paths", [])
     existing = []
-    root = os.path.normpath(FILES_ROOT)
+    root = os.path.normpath(files_root)
     for p in paths:
-        full = os.path.normpath(os.path.join(FILES_ROOT, p))
+        full = os.path.normpath(os.path.join(files_root, p))
         if full.startswith(root) and os.path.exists(full):
             existing.append(p)
     return {"existing": existing}
 
 
 @app.get("/api/files/download")
-async def download_file(path: str = Query(..., description="Relative path to file")):
+async def download_file(request: Request, path: str = Query(..., description="Relative path to file"), session_id: str = Query(None, description="Session ID for multi-user auth (used by window.open)")):
     """Download a file from the workspace to the browser"""
-    full_path = os.path.normpath(os.path.join(FILES_ROOT, path))
-    # Security: ensure path stays within FILES_ROOT
-    if not full_path.startswith(os.path.normpath(FILES_ROOT)):
+    user_id = get_user_id(request)
+    files_root = get_user_files_root(user_id)
+    full_path = os.path.normpath(os.path.join(files_root, path))
+    # Security: ensure path stays within files_root
+    if not full_path.startswith(os.path.normpath(files_root)):
         raise HTTPException(status_code=403, detail="Access denied")
     if not os.path.isfile(full_path):
         raise HTTPException(status_code=404, detail="File not found")
@@ -1630,11 +1775,13 @@ async def download_file(path: str = Query(..., description="Relative path to fil
 
 
 @app.post("/api/files/upload")
-async def upload_file(file: UploadFile = File(...), folder: str = Query("", description="Relative folder path")):
+async def upload_file(request: Request, file: UploadFile = File(...), folder: str = Query("", description="Relative folder path")):
     """Upload a file from the browser to the workspace"""
-    target_dir = os.path.normpath(os.path.join(FILES_ROOT, folder)) if folder else FILES_ROOT
-    # Security: ensure path stays within FILES_ROOT
-    if not target_dir.startswith(os.path.normpath(FILES_ROOT)):
+    user_id = get_user_id(request)
+    files_root = get_user_files_root(user_id)
+    target_dir = os.path.normpath(os.path.join(files_root, folder)) if folder else files_root
+    # Security: ensure path stays within files_root
+    if not target_dir.startswith(os.path.normpath(files_root)):
         raise HTTPException(status_code=403, detail="Access denied")
     if not os.path.isdir(target_dir):
         raise HTTPException(status_code=404, detail="Folder not found")
@@ -1642,7 +1789,7 @@ async def upload_file(file: UploadFile = File(...), folder: str = Query("", desc
     with open(target_path, "wb") as f:
         content = await file.read()
         f.write(content)
-    return {"success": True, "path": os.path.relpath(target_path, FILES_ROOT)}
+    return {"success": True, "path": os.path.relpath(target_path, files_root)}
 
 
 # ============================================
@@ -1678,6 +1825,7 @@ def start():
     parser.add_argument("--no-browser", action="store_true", help="Don't open browser automatically")
     parser.add_argument("--config-dir", type=str, help="Directory for config files (settings.json)")
     parser.add_argument("--workspace-dir", type=str, help="Working directory for workspace.json and file tree")
+    parser.add_argument("--multi-user", action="store_true", help="Enable per-user session isolation")
     args = parser.parse_args()
 
     # Set custom config directory if provided
@@ -1690,6 +1838,14 @@ def start():
         global FILES_ROOT, SESSIONS_ROOT
         FILES_ROOT = os.path.abspath(args.workspace_dir)
         SESSIONS_ROOT = os.path.join(FILES_ROOT, "sessions")
+
+    # Enable multi-user mode
+    if args.multi_user:
+        global MULTI_USER, USERS_ROOT
+        MULTI_USER = True
+        USERS_ROOT = os.path.join(FILES_ROOT, "users")
+        os.makedirs(USERS_ROOT, exist_ok=True)
+        logger.info(f"Multi-user mode enabled, users root: {USERS_ROOT}")
 
     # Ensure sessions directory exists
     os.makedirs(SESSIONS_ROOT, exist_ok=True)

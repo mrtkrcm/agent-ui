@@ -7,7 +7,7 @@
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism.min.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
-    <link rel="stylesheet" href="style.css?v=96">
+    <link rel="stylesheet" href="style.css?v=101">
 </head>
 <body>
     <div class="app-container">
@@ -34,6 +34,10 @@
         <div class="content-area">
             <!-- Left Sidebar - Timeline Overview -->
             <div class="agents-sidebar" id="agentsSidebar">
+                <div id="userIndicator" class="user-indicator-block" style="display:none">
+                    <span class="workspace-label">USER</span>
+                    <span class="user-indicator-name" id="userIndicatorName"></span>
+                </div>
                 <div class="sidebar-content" id="sidebarAgents">
                     <!-- Timeline widgets will be rendered here -->
                 </div>
@@ -484,7 +488,18 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-python.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+    <!-- Username overlay for multi-user mode -->
+    <div id="usernameOverlay" class="username-overlay" style="display:none">
+        <div class="username-dialog">
+            <h2>Welcome to AgentUI</h2>
+            <p>Enter your name to get started</p>
+            <input type="search" id="usernameInput" name="display_nickname" placeholder="Your name" maxlength="30" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" role="presentation">
+            <div id="usernameWarning" class="username-warning" style="display:none"></div>
+            <button id="usernameSubmit">Start</button>
+        </div>
+    </div>
+
     <script src="research-ui.js?v=23"></script>
-    <script src="script.js?v=81"></script>
+    <script src="script.js?v=85"></script>
 </body>
 </html>
