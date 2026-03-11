@@ -6,6 +6,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y curl && \
     curl -LsSf https://hf.co/cli/install.sh | bash && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
+ENV PATH="/root/.local/bin:$PATH"
 
 # Install dependencies
 COPY pyproject.toml .
@@ -23,8 +24,8 @@ EXPOSE 7860
 # HF_BUCKET_TOKEN: HF token for bucket auth
 CMD ["sh", "-c", "\
   if [ -n \"$HF_BUCKET\" ] && [ -n \"$HF_BUCKET_TOKEN\" ]; then \
-    HF_TOKEN=$HF_BUCKET_TOKEN hf buckets sync hf://buckets/$HF_BUCKET /app/workspace || true; \
-    (while true; do sleep 60; HF_TOKEN=$HF_BUCKET_TOKEN hf buckets sync /app/workspace hf://buckets/$HF_BUCKET 2>&1 | tail -1; done) & \
+    echo 'Syncing workspace from bucket...'; HF_TOKEN=$HF_BUCKET_TOKEN hf buckets sync hf://buckets/$HF_BUCKET /app/workspace || true; \
+    (while true; do sleep 60; echo '[bucket-sync] syncing...'; HF_TOKEN=$HF_BUCKET_TOKEN hf buckets sync /app/workspace hf://buckets/$HF_BUCKET; echo '[bucket-sync] done'; done) & \
   fi && \
   HF_TOKEN=${HF_TOKEN:-$LLM_API_KEY} exec python -m backend.main --port 7860 --no-browser --config-dir /app --workspace-dir /app/workspace --multi-user \
 "]
