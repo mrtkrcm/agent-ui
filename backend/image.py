@@ -97,7 +97,7 @@ def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, i
     if tool_name == "generate_image":
         prompt = args.get("prompt", "")
         model = args.get("model") or default_gen_model or "black-forest-labs/FLUX.1-schnell"
-        base64_png = execute_generate_image(prompt, hf_token, model)
+        base64_png, error = execute_generate_image(prompt, hf_token, model)
 
         if base64_png:
             image_counter += 1
@@ -112,7 +112,7 @@ def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, i
             }
         else:
             return {
-                "content": f"Failed to generate image. The model may be unavailable or the prompt may be invalid.",
+                "content": f"Failed to generate image: {error}",
                 "display": {"type": "generate_error", "prompt": prompt},
                 "image_counter": image_counter,
             }
@@ -138,7 +138,7 @@ def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, i
                 "image_counter": image_counter,
             }
 
-        base64_png = execute_edit_image(prompt, source_bytes, hf_token, model)
+        base64_png, error = execute_edit_image(prompt, source_bytes, hf_token, model)
 
         if base64_png:
             image_counter += 1
@@ -153,7 +153,7 @@ def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, i
             }
         else:
             return {
-                "content": f"Failed to edit image. The model may be unavailable or the request may be invalid.",
+                "content": f"Failed to edit image: {error}",
                 "display": {"type": "edit_error", "source": source},
                 "image_counter": image_counter,
             }
@@ -174,8 +174,14 @@ def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, i
                 "image_counter": image_counter,
             }
         else:
+            # Provide more specific error for SVG files
+            is_svg = source.lower().endswith(".svg") or "/svg" in source.lower()
+            if is_svg:
+                error_msg = f"Failed to load image from '{source}'. SVG format is not supported — only raster formats (PNG, JPEG, GIF, WebP, BMP) are accepted. Ask the user for a raster version of the image."
+            else:
+                error_msg = f"Failed to load image from '{source}'. Check that the path or URL is correct and that it is a raster image (PNG, JPEG, GIF, WebP, BMP)."
             return {
-                "content": f"Failed to load image from '{source}'. Check that the path or URL is correct.",
+                "content": error_msg,
                 "display": {"type": "read_image_error", "url": source},
                 "image_counter": image_counter,
             }
@@ -196,7 +202,8 @@ def stream_image_execution(
     image_edit_model: Optional[str] = None,
     extra_params: Optional[Dict] = None,
     abort_event=None,
-    files_root: str = None
+    files_root: str = None,
+    multimodal: bool = False
 ):
     """
     Run the image agent tool-calling loop.
@@ -334,9 +341,8 @@ def stream_image_execution(
                 result = execute_tool(func_name, args, hf_token, image_store, image_counter, default_gen_model=image_gen_model, default_edit_model=image_edit_model, files_root=files_root)
                 image_counter = result.get("image_counter", image_counter)
 
-                # Build tool response message for LLM
-                if result.get("image"):
-                    # Resize image for VLM context to avoid token overflow
+                # Build tool response content for LLM
+                if result.get("image") and multimodal:
                     vlm_image = resize_image_for_vlm(result["image"])
                     tool_response_content = [
                         {"type": "text", "text": result["content"]},
@@ -385,12 +391,18 @@ def stream_image_execution(
         if not done:
             yield {"type": "generating"}
 
-    # Fallback: if VLM never produced a <result> tag, synthesize one with all images
+    # If agent finished without a <result>, nudge it for one
     if not result_sent and image_store:
-        fallback_parts = []
-        for name in image_store:
-            fallback_parts.append(f"<{name}>")
-        fallback_content = "\n\n".join(fallback_parts)
-        yield {"type": "result", "content": fallback_content, "images": image_store}
+        from .agents import nudge_for_result
+        nudge_produced_result = False
+        for event in nudge_for_result(client, model, messages, extra_params=extra_params, extra_result_data={"images": image_store}):
+            yield event
+            if event.get("type") == "result":
+                nudge_produced_result = True
+
+        # Final fallback: synthesize a result with all images
+        if not nudge_produced_result:
+            fallback_parts = [f"<{name}>" for name in image_store]
+            yield {"type": "result", "content": "\n\n".join(fallback_parts), "images": image_store}
 
     yield {"type": "done"}

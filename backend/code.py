@@ -9,6 +9,7 @@ from typing import List, Dict, Optional
 from e2b_code_interpreter import Sandbox
 
 from .tools import execute_code, upload_files, download_files
+from .image import resize_image_for_vlm
 
 logger = logging.getLogger(__name__)
 
@@ -204,7 +205,7 @@ def download_files_from_sandbox(sbx: Sandbox, files: List[Dict], files_root: str
     return "\n".join(results)
 
 
-def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox, files_root: str = None, extra_params: Optional[Dict] = None, abort_event=None):
+def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox, files_root: str = None, extra_params: Optional[Dict] = None, abort_event=None, multimodal: bool = False):
     """
     Stream code execution results
 
@@ -429,11 +430,27 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
                         }]
                     })
 
-                    messages.append({
-                        "role": "tool",
-                        "tool_call_id": tool_call.id,
-                        "content": output
-                    })
+                    # Build tool response — include figures if multimodal
+                    if multimodal and images:
+                        tool_content = [{"type": "text", "text": output}]
+                        for img in images:
+                            if img["type"] in ("png", "jpeg"):
+                                vlm_img = resize_image_for_vlm(img["data"])
+                                tool_content.append({
+                                    "type": "image_url",
+                                    "image_url": {"url": f"data:image/jpeg;base64,{vlm_img}"}
+                                })
+                        messages.append({
+                            "role": "tool",
+                            "tool_call_id": tool_call.id,
+                            "content": tool_content
+                        })
+                    else:
+                        messages.append({
+                            "role": "tool",
+                            "tool_call_id": tool_call.id,
+                            "content": output
+                        })
 
                 elif tool_call.function.name == "upload_files":
                     # Parse arguments
@@ -571,32 +588,8 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
 
     # If agent finished without a <result>, nudge it for one
     if not has_result:
-        messages.append({
-            "role": "user",
-            "content": "Please provide your final answer now. Wrap it in <result> tags."
-        })
-        try:
-            call_params = {
-                "messages": messages,
-                "model": model,
-            }
-            if extra_params:
-                call_params["extra_body"] = extra_params
-            response = client.chat.completions.create(**call_params)
-            nudge_content = response.choices[0].message.content or ""
-            result_match = re.search(r'<result>(.*?)</result>', nudge_content, re.DOTALL | re.IGNORECASE)
-            if result_match:
-                result_content = result_match.group(1).strip()
-                thinking = re.sub(r'<result>.*?</result>', '', nudge_content, flags=re.DOTALL | re.IGNORECASE).strip()
-                if thinking:
-                    yield {"type": "content", "content": thinking}
-                yield {"type": "result_preview", "content": result_content, "figures": figure_data}
-                yield {"type": "result", "content": result_content, "figures": figure_data}
-            elif nudge_content.strip():
-                yield {"type": "result_preview", "content": nudge_content.strip(), "figures": figure_data}
-                yield {"type": "result", "content": nudge_content.strip(), "figures": figure_data}
-        except Exception as e:
-            logger.warning(f"Result nudge failed: {e}")
+        from .agents import nudge_for_result
+        yield from nudge_for_result(client, model, messages, extra_params=extra_params, extra_result_data={"figures": figure_data})
 
     # Send done signal
     yield {"type": "done"}

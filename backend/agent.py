@@ -13,7 +13,9 @@ from typing import List, Dict, Optional
 from .tools import (
     web_search, read_url,
     execute_web_search, execute_read_url,
+    extract_and_download_images,
 )
+from .image import resize_image_for_vlm
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +97,8 @@ def stream_agent_execution(
     messages: List[Dict],
     serper_key: str,
     extra_params: Optional[Dict] = None,
-    abort_event=None
+    abort_event=None,
+    multimodal: bool = False
 ):
     """
     Run the agent tool-calling loop.
@@ -229,17 +232,29 @@ def stream_agent_execution(
                 # Execute tool
                 result = execute_tool(func_name, args, serper_key)
 
-                # Build tool response message for LLM
-                if result.get("image"):
-                    # For screenshots, send image as vision content so LLM can see it
+                # Build tool response content for LLM
+                if result.get("image") and multimodal:
+                    # Send screenshot as multimodal content so VLM can see it
+                    vlm_image = resize_image_for_vlm(result["image"])
                     tool_response_content = [
                         {"type": "text", "text": result["content"]},
-                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{result['image']}"}}
+                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{vlm_image}"}}
                     ]
+                elif func_name == "read_url" and multimodal:
+                    # Extract and include page images so VLM can see them
+                    page_images = extract_and_download_images(result["content"])
+                    if page_images:
+                        tool_response_content = [{"type": "text", "text": result["content"]}]
+                        for img_b64 in page_images:
+                            vlm_img = resize_image_for_vlm(img_b64)
+                            tool_response_content.append({
+                                "type": "image_url",
+                                "image_url": {"url": f"data:image/jpeg;base64,{vlm_img}"}
+                            })
+                    else:
+                        tool_response_content = result["content"]
                 else:
                     tool_response_content = result["content"]
-
-                tool_response_str = tool_response_content if isinstance(tool_response_content, str) else json.dumps(tool_response_content)
 
                 # Add to message history
                 messages.append({
@@ -250,7 +265,7 @@ def stream_agent_execution(
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tool_call.id,
-                    "content": tool_response_str
+                    "content": tool_response_content
                 })
 
                 # Signal tool result to frontend (include response for history)
@@ -259,7 +274,7 @@ def stream_agent_execution(
                     "tool": func_name,
                     "tool_call_id": tool_call.id,
                     "result": result.get("display", {}),
-                    "response": tool_response_str,
+                    "response": result.get("content", ""),
                 }
                 if result.get("image"):
                     tool_result_event["image"] = result["image"]
@@ -281,32 +296,7 @@ def stream_agent_execution(
 
     # If agent finished without a <result>, nudge it for one
     if not has_result:
-        messages.append({
-            "role": "user",
-            "content": "Please provide your final answer now. Wrap it in <result> tags."
-        })
-        try:
-            call_params = {
-                "messages": messages,
-                "model": model,
-            }
-            if extra_params:
-                call_params["extra_body"] = extra_params
-            response = client.chat.completions.create(**call_params)
-            nudge_content = response.choices[0].message.content or ""
-            result_match = re.search(r'<result>(.*?)</result>', nudge_content, re.DOTALL | re.IGNORECASE)
-            if result_match:
-                result_content = result_match.group(1).strip()
-                thinking = re.sub(r'<result>.*?</result>', '', nudge_content, flags=re.DOTALL | re.IGNORECASE).strip()
-                if thinking:
-                    yield {"type": "content", "content": thinking}
-                yield {"type": "result_preview", "content": result_content}
-                yield {"type": "result", "content": result_content}
-            elif nudge_content.strip():
-                # No result tags but got content — use it as the result
-                yield {"type": "result_preview", "content": nudge_content.strip()}
-                yield {"type": "result", "content": nudge_content.strip()}
-        except Exception as e:
-            logger.warning(f"Result nudge failed: {e}")
+        from .agents import nudge_for_result
+        yield from nudge_for_result(client, model, messages, extra_params=extra_params)
 
     yield {"type": "done"}

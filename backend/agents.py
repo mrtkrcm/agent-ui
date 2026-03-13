@@ -82,9 +82,11 @@ AGENT_REGISTRY = {
             "(this preserves context and the Jupyter kernel for code agents).\n\n"
             "## Presenting Results\n\n"
             "Sub-agent results may be collapsed in the UI. When presenting results to the user, "
-            "always include the key findings in YOUR response text — don't just say \"see the agent result\". "
-            "If the agent produced figures, charts, or images, describe what they show and mention "
-            "that the visualization is available in the agent result widget.\n\n"
+            "always include the key findings in YOUR response text — don't just say \"see the agent result\".\n\n"
+            "**Embedding images/figures from sub-agents:** If a sub-agent result contains image or figure "
+            "references like <image_1> or <figure_1>, you can embed them directly in your response using "
+            "the same tags (e.g., <image_1>, <figure_2>). The UI will resolve these to the actual images. "
+            "Always embed the relevant images when discussing visual results.\n\n"
             "## Handling Aborted Agents\n\n"
             "If an agent's result is 'Generation aborted by user.', the user deliberately stopped it. "
             "Do NOT automatically re-launch the same task. Instead, briefly acknowledge the abort and "
@@ -313,7 +315,8 @@ AGENT_REGISTRY = {
             "Returns an image reference (e.g., 'image_1') that you can see.\n"
             "- **edit_image(prompt, source)**: Edit or transform an existing image. "
             "The source can be a URL, a local file path, or an image reference from a previous tool call (e.g., 'image_1').\n"
-            "- **read_image(source)**: Load an image from a URL or local file path. "
+            "- **read_image(source)**: Load a raster image (PNG, JPEG, GIF, WebP, BMP) from a URL or local file path. "
+            "SVG is NOT supported — if given an SVG URL, tell the user and ask for a raster format instead. "
             "Returns an image reference that you can see and use with edit_image.\n\n"
             "## Strategy\n\n"
             "1. If the user provides an image URL or file path, use read_image first to load it\n"
@@ -383,6 +386,53 @@ def get_system_prompt(agent_key: str) -> str:
     # Append current date so agents have temporal context
     prompt += f"\n\nToday's date is {date.today().strftime('%B %d, %Y')}."
     return prompt
+
+
+def nudge_for_result(client, model, messages, extra_params=None, extra_result_data=None):
+    """Nudge an agent that finished without <result> tags to produce one.
+
+    This is a generator that yields SSE events (content, result_preview, result).
+    Call it after an agent's tool loop when no <result> was found.
+
+    Args:
+        client: OpenAI-compatible client
+        model: Model name
+        messages: Full message history (will be mutated — nudge message appended)
+        extra_params: Optional extra_body params for the LLM call
+        extra_result_data: Optional dict of extra fields to include in result events
+                           (e.g. {"figures": {...}} or {"images": {...}})
+    """
+    import re
+    import logging
+    _logger = logging.getLogger(__name__)
+
+    messages.append({
+        "role": "user",
+        "content": "Please provide your final answer now. Wrap it in <result> tags."
+    })
+    try:
+        call_params = {"messages": messages, "model": model}
+        if extra_params:
+            call_params["extra_body"] = extra_params
+        response = client.chat.completions.create(**call_params)
+        nudge_content = response.choices[0].message.content or ""
+        result_match = re.search(r'<result>(.*?)</result>', nudge_content, re.DOTALL | re.IGNORECASE)
+
+        extra = extra_result_data or {}
+
+        if result_match:
+            result_content = result_match.group(1).strip()
+            thinking = re.sub(r'<result>.*?</result>', '', nudge_content, flags=re.DOTALL | re.IGNORECASE).strip()
+            if thinking:
+                yield {"type": "content", "content": thinking}
+            yield {"type": "result_preview", "content": result_content, **extra}
+            yield {"type": "result", "content": result_content, **extra}
+        elif nudge_content.strip():
+            # No result tags but got content — use it as the result
+            yield {"type": "result_preview", "content": nudge_content.strip(), **extra}
+            yield {"type": "result", "content": nudge_content.strip(), **extra}
+    except Exception as e:
+        _logger.warning(f"Result nudge failed: {e}")
 
 
 def get_tools() -> list:

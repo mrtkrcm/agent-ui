@@ -93,6 +93,10 @@ const actionWidgets = {};
 // Track tool call IDs for result updates (maps tabId -> tool_call_id)
 const toolCallIds = {};
 
+// Global figure/image registry populated by sub-agents for cross-agent reference resolution
+// Maps "figure_1" -> {type, data} and "image_1" -> {type: "png", data: base64}
+const globalFigureRegistry = {};
+
 // Track agents by task_id for reuse (maps task_id -> tabId)
 const taskIdToTabId = {};
 
@@ -128,6 +132,7 @@ function resetLocalState() {
     // Clear object maps
     Object.keys(actionWidgets).forEach(k => delete actionWidgets[k]);
     Object.keys(toolCallIds).forEach(k => delete toolCallIds[k]);
+    Object.keys(globalFigureRegistry).forEach(k => delete globalFigureRegistry[k]);
     Object.keys(taskIdToTabId).forEach(k => delete taskIdToTabId[k]);
     researchQueryTabIds = {};
     showAllTurns = true;
@@ -2021,6 +2026,7 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                 token: modelConfig.token || null,
                 model: modelConfig.model,
                 extra_params: modelConfig.extraParams || null,
+                multimodal: modelConfig.multimodal || false,
                 e2b_key: currentSettings.e2bKey || null,
                 serper_key: currentSettings.serperKey || null,
                 hf_token: currentSettings.hfToken || null,
@@ -2084,7 +2090,7 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                             currentMessageEl = createAssistantMessage(chatContainer);
                         }
                         fullResponse += data.content;
-                        appendToMessage(currentMessageEl, parseMarkdown(fullResponse));
+                        appendToMessage(currentMessageEl, resolveGlobalFigureRefs(parseMarkdown(fullResponse)));
                         scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'code') {
@@ -2128,6 +2134,22 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         // Still generating - no action needed
 
                     } else if (data.type === 'result') {
+                        // Populate global figure/image registry only for items referenced in result content
+                        const resultText = data.content || '';
+                        if (data.figures) {
+                            for (const [name, figData] of Object.entries(data.figures)) {
+                                if (new RegExp(`</?${name}>`, 'i').test(resultText)) {
+                                    globalFigureRegistry[name] = figData;
+                                }
+                            }
+                        }
+                        if (data.images) {
+                            for (const [name, imgBase64] of Object.entries(data.images)) {
+                                if (new RegExp(`</?${name}>`, 'i').test(resultText)) {
+                                    globalFigureRegistry[name] = { type: 'png', data: imgBase64 };
+                                }
+                            }
+                        }
                         // Agent result - update command center widget
                         updateActionWidgetWithResult(tabId, data.content, data.figures, data.images);
 
@@ -2175,7 +2197,7 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         for (const [placeholderId, figureData] of Object.entries(figurePlaceholders)) {
                             let imageHtml = '';
                             if (figureData.type === 'png' || figureData.type === 'jpeg') {
-                                imageHtml = `<img src="data:image/${figureData.type};base64,${figureData.data}" style="max-width: 400px; height: auto; border-radius: 4px; margin: 12px 0; display: block;" onclick="openImageModal(this.src)">`;
+                                imageHtml = `<img src="data:image/${figureData.type};base64,${figureData.data}" style="max-width: 400px; max-height: 400px; height: auto; border-radius: 4px; margin: 12px 0; display: block;" onclick="openImageModal(this.src)">`;
                             } else if (figureData.type === 'svg') {
                                 imageHtml = `<div style="margin: 12px 0;">${atob(figureData.data)}</div>`;
                             }
@@ -2371,7 +2393,8 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                             const imgName = data.image_name || 'image';
                             outputHtml = `<img src="data:image/png;base64,${data.image}" alt="${escapeHtml(imgName)}" class="generated-img" />`;
                         } else if ((data.tool === 'generate_image' || data.tool === 'edit_image' || data.tool === 'read_image_url' || data.tool === 'read_image') && !data.image) {
-                            outputHtml = `<div class="tool-cell-read-summary">Failed to process image</div>`;
+                            const errMsg = data.response || 'Failed to process image';
+                            outputHtml = `<div class="tool-cell-read-summary">${escapeHtml(errMsg)}</div>`;
                         }
 
                         if (outputHtml && lastToolCell) {
@@ -2389,7 +2412,7 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                             currentMessageEl = createAssistantMessage(chatContainer);
                         }
                         fullResponse += data.content;
-                        appendToMessage(currentMessageEl, parseMarkdown(fullResponse));
+                        appendToMessage(currentMessageEl, resolveGlobalFigureRefs(parseMarkdown(fullResponse)));
                         scrollChatToBottom(chatContainer);
 
                     } else if (data.type === 'launch') {
@@ -2521,6 +2544,16 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         errorDiv.innerHTML = `<div class="message-content" style="color: #c62828;">Error: ${escapeHtml(data.content)}</div>`;
                         chatContainer.appendChild(errorDiv);
                         scrollChatToBottom(chatContainer);
+
+                        // Propagate error to parent action widget
+                        updateActionWidgetWithResult(tabId, `Error: ${data.content}`, {}, {});
+                        const errorWidget = actionWidgets[tabId];
+                        if (errorWidget) {
+                            const doneIndicator = errorWidget.querySelector('.done-indicator');
+                            if (doneIndicator) {
+                                doneIndicator.classList.add('errored');
+                            }
+                        }
                     }
                 }
             }
@@ -2865,7 +2898,7 @@ async function updateActionWidgetWithResult(tabId, resultContent, figures, image
     for (const [placeholderId, figureData] of Object.entries(figurePlaceholders)) {
         let imageHtml = '';
         if (figureData.type === 'png' || figureData.type === 'jpeg') {
-            imageHtml = `<img src="data:image/${figureData.type};base64,${figureData.data}" style="max-width: 400px; height: auto; border-radius: 4px; margin: 12px 0; display: block;" onclick="openImageModal(this.src)">`;
+            imageHtml = `<img src="data:image/${figureData.type};base64,${figureData.data}" style="max-width: 400px; max-height: 400px; height: auto; border-radius: 4px; margin: 12px 0; display: block;" onclick="openImageModal(this.src)">`;
         } else if (figureData.type === 'svg') {
             imageHtml = `<div style="margin: 12px 0;">${atob(figureData.data)}</div>`;
         }
@@ -3112,6 +3145,22 @@ if (typeof marked !== 'undefined') {
         breaks: false,       // Don't convert \n to <br>
         pedantic: false,
         renderer: renderer
+    });
+}
+
+// Resolve <figure_N> and <image_N> references using the global registry
+function resolveGlobalFigureRefs(html) {
+    return html.replace(/<\/?(figure_\d+|image_\d+)>/gi, (match) => {
+        // Extract the name (strip < > and /)
+        const name = match.replace(/[<>/]/g, '');
+        const data = globalFigureRegistry[name];
+        if (!data) return match; // Leave unresolved refs as-is
+        if (data.type === 'png' || data.type === 'jpeg') {
+            return `<img src="data:image/${data.type};base64,${data.data}" style="max-width: 400px; max-height: 400px; height: auto; border-radius: 4px; margin: 12px 0; display: block;" onclick="openImageModal(this.src)">`;
+        } else if (data.type === 'svg') {
+            return `<div style="margin: 12px 0;">${atob(data.data)}</div>`;
+        }
+        return match;
     });
 }
 
@@ -4128,7 +4177,7 @@ function deleteProvider(providerId) {
 // Show add/edit model dialog
 function showModelDialog(modelId = null) {
     const isEdit = !!modelId;
-    const model = isEdit ? settings.models[modelId] : { name: '', providerId: '', modelId: '', extraParams: null };
+    const model = isEdit ? settings.models[modelId] : { name: '', providerId: '', modelId: '', extraParams: null, multimodal: false };
 
     const dialog = document.getElementById('model-dialog');
     const title = document.getElementById('model-dialog-title');
@@ -4136,11 +4185,13 @@ function showModelDialog(modelId = null) {
     const providerSelect = document.getElementById('model-provider');
     const modelIdInput = document.getElementById('model-model-id');
     const extraParamsInput = document.getElementById('model-extra-params');
+    const multimodalCheckbox = document.getElementById('model-multimodal');
 
     title.textContent = isEdit ? 'Edit Model' : 'Add Model';
     nameInput.value = model.name;
     modelIdInput.value = model.modelId;
     extraParamsInput.value = model.extraParams ? JSON.stringify(model.extraParams, null, 2) : '';
+    multimodalCheckbox.checked = !!model.multimodal;
 
     // Populate provider dropdown
     providerSelect.innerHTML = '<option value="">-- Select Provider --</option>';
@@ -4187,7 +4238,8 @@ function saveModelFromDialog() {
         }
     }
 
-    settings.models[modelId] = { name, providerId, modelId: apiModelId, extraParams };
+    const multimodal = document.getElementById('model-multimodal').checked;
+    settings.models[modelId] = { name, providerId, modelId: apiModelId, extraParams, multimodal };
     hideModelDialog();
     renderModelsList();
     populateModelDropdowns();
@@ -4492,7 +4544,8 @@ function resolveModelConfig(agentType) {
         endpoint: provider.endpoint,
         token: provider.token,
         model: model.modelId,
-        extraParams: model.extraParams || null
+        extraParams: model.extraParams || null,
+        multimodal: !!model.multimodal
     };
 }
 
@@ -4510,7 +4563,8 @@ function getDefaultModelConfig() {
         endpoint: provider.endpoint,
         token: provider.token,
         model: model.modelId,
-        extraParams: model.extraParams || null
+        extraParams: model.extraParams || null,
+        multimodal: !!model.multimodal
     };
 }
 

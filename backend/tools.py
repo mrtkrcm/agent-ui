@@ -419,7 +419,7 @@ read_image = {
     "type": "function",
     "function": {
         "name": "read_image",
-        "description": "Load an image from a URL or local file path. Returns an image reference name (e.g., 'image_1') that you can see and use with edit_image.",
+        "description": "Load a raster image (PNG, JPEG, GIF, WebP, BMP) from a URL or local file path. SVG is NOT supported. Returns an image reference name (e.g., 'image_1') that you can see and use with edit_image.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -441,48 +441,56 @@ read_image_url = read_image
 # Image tool execution functions
 # ============================================================
 
-def execute_generate_image(prompt: str, hf_token: str, model: str = "black-forest-labs/FLUX.1-schnell") -> Optional[str]:
-    """Text-to-image via HF InferenceClient. Returns base64 PNG or None on error."""
+def execute_generate_image(prompt: str, hf_token: str, model: str = "black-forest-labs/FLUX.1-schnell") -> tuple:
+    """Text-to-image via HF InferenceClient. Returns (base64_png, None) on success or (None, error_str) on failure."""
     try:
         from huggingface_hub import InferenceClient
     except ImportError:
-        logger.error("huggingface_hub not installed")
-        return None
+        return None, "huggingface_hub not installed"
 
     try:
         client = InferenceClient(token=hf_token)
         image = client.text_to_image(prompt, model=model)
         buffer = io.BytesIO()
         image.save(buffer, format="PNG")
-        return base64.b64encode(buffer.getvalue()).decode("utf-8")
+        return base64.b64encode(buffer.getvalue()).decode("utf-8"), None
     except Exception as e:
         logger.error(f"Generate image error: {e}")
-        return None
+        return None, str(e)
 
 
-def execute_edit_image(prompt: str, source_image_bytes: bytes, hf_token: str, model: str = "black-forest-labs/FLUX.1-Kontext-dev") -> Optional[str]:
-    """Image-to-image via HF InferenceClient. source_image_bytes is raw image data. Returns base64 PNG or None."""
+def execute_edit_image(prompt: str, source_image_bytes: bytes, hf_token: str, model: str = "black-forest-labs/FLUX.1-Kontext-dev") -> tuple:
+    """Image-to-image via HF InferenceClient. Returns (base64_png, None) on success or (None, error_str) on failure."""
     try:
         from huggingface_hub import InferenceClient
         from PIL import Image
     except ImportError:
-        logger.error("huggingface_hub or Pillow not installed")
-        return None
+        return None, "huggingface_hub or Pillow not installed"
 
     try:
         client = InferenceClient(token=hf_token)
         input_image = Image.open(io.BytesIO(source_image_bytes))
+
+        # Resize large images to avoid API failures (most models expect ~1024px)
+        MAX_EDIT_DIM = 1024
+        if max(input_image.size) > MAX_EDIT_DIM:
+            input_image.thumbnail((MAX_EDIT_DIM, MAX_EDIT_DIM), Image.LANCZOS)
+            logger.info(f"Resized input image to {input_image.size} for editing")
+
         result = client.image_to_image(input_image, prompt=prompt, model=model)
         buffer = io.BytesIO()
         result.save(buffer, format="PNG")
-        return base64.b64encode(buffer.getvalue()).decode("utf-8")
+        return base64.b64encode(buffer.getvalue()).decode("utf-8"), None
     except Exception as e:
         logger.error(f"Edit image error: {e}")
-        return None
+        return None, str(e)
 
 
 def execute_read_image(source: str, files_root: str = None) -> Optional[str]:
-    """Load image from URL or local file path, return base64 string or None on error."""
+    """Load image from URL or local file path, return base64 string or None on error.
+
+    Supported formats: PNG, JPEG, GIF, WebP, BMP. SVG is NOT supported.
+    """
     import os
 
     # Check if it's a URL
@@ -521,6 +529,41 @@ def execute_read_image(source: str, files_root: str = None) -> Optional[str]:
     except Exception as e:
         logger.error(f"Read image file error for {full_path}: {e}")
         return None
+
+
+def extract_and_download_images(markdown: str, max_images: int = 5) -> List[str]:
+    """Extract image URLs from markdown and download them as base64 strings.
+
+    Returns list of base64-encoded image strings (PNG/JPEG).
+    Skips SVGs, data URIs, and failed downloads.
+    """
+    import re as _re
+    img_pattern = _re.compile(r'!\[[^\]]*\]\(([^)]+)\)')
+    urls = img_pattern.findall(markdown)
+
+    results = []
+    for url in urls:
+        if len(results) >= max_images:
+            break
+        if url.startswith("data:") or url.endswith(".svg"):
+            continue
+        try:
+            resp = httpx.get(
+                url,
+                follow_redirects=True,
+                timeout=10,
+                headers={"User-Agent": _USER_AGENT}
+            )
+            if resp.status_code != 200:
+                continue
+            ct = resp.headers.get("content-type", "")
+            if not ct.startswith("image/"):
+                continue
+            results.append(base64.b64encode(resp.content).decode("utf-8"))
+        except Exception:
+            continue
+
+    return results
 
 
 # Keep old name as alias

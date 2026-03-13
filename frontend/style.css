@@ -1129,6 +1129,20 @@ body {
     margin: 16px 0;
 }
 
+.message-content img {
+    max-width: 400px;
+    max-height: 400px;
+    height: auto;
+    margin: 8px 0;
+    border-radius: 3px;
+    cursor: pointer;
+    transition: opacity 0.2s;
+}
+
+.message-content img:hover {
+    opacity: 0.85;
+}
+
 /* LaTeX / KaTeX */
 .message-content .katex-display {
     margin: 12px 0;
@@ -1298,6 +1312,7 @@ pre code [class*="token"] {
 
 .code-cell-image img {
     max-width: 400px;
+    max-height: 400px;
     height: auto;
     border-radius: 4px;
     cursor: pointer;
@@ -1798,6 +1813,22 @@ pre code [class*="token"] {
     color: var(--bg-primary);
 }
 
+/* Errored action widget - red background with exclamation */
+.action-widget .done-indicator.errored {
+    background: #c62828;
+}
+.action-widget .done-indicator.errored::before {
+    content: '!';
+    width: auto;
+    height: auto;
+    border: none;
+    transform: none;
+    font-size: 11px;
+    font-weight: bold;
+    line-height: 1;
+    color: white;
+}
+
 .action-widget-body {
     padding: 12px;
     background: var(--bg-tertiary);
@@ -1834,6 +1865,7 @@ pre code [class*="token"] {
 .action-widget .section-content img,
 .action-widget img {
     max-width: 400px !important;
+    max-height: 400px !important;
     width: auto !important;
     height: auto !important;
     margin: 8px 0;
@@ -1896,6 +1928,7 @@ pre code [class*="token"] {
 
 .action-widget-result img {
     max-width: 400px;
+    max-height: 400px;
     height: auto;
     margin: 8px 0;
     border-radius: 3px;
@@ -2598,6 +2631,7 @@ pre code [class*="token"] {
 
 .result-content img {
     max-width: 400px;
+    max-height: 400px;
     height: auto;
     margin: 8px 0;
     border-radius: 3px;
@@ -3190,6 +3224,19 @@ pre code [class*="token"] {
     font-size: 10px;
     color: var(--text-muted);
     font-style: italic;
+}
+
+.dialog-checkbox-label {
+    font-size: 11px;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+}
+
+.dialog-checkbox-label input[type="checkbox"] {
+    margin: 0;
 }
 
 .settings-dialog-actions {
