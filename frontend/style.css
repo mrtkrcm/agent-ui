@@ -364,10 +364,17 @@ body {
 
 /* Sidebar Controls */
 .sidebar-controls {
-    padding: 8px 12px;
+    padding: 6px 12px;
     border-top: 1px solid var(--border-primary);
     display: flex;
-    gap: 12px;
+    align-items: center;
+    gap: 8px;
+}
+
+.sidebar-controls-label {
+    font-size: 9px;
+    color: var(--text-muted);
+    white-space: nowrap;
 }
 
 .sidebar-checkbox {

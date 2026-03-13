@@ -7,7 +7,7 @@
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism.min.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
-    <link rel="stylesheet" href="style.css?v=101">
+    <link rel="stylesheet" href="style.css?v=103">
 </head>
 <body>
     <div class="app-container">
@@ -47,8 +47,13 @@
                     <span><span class="legend-box"></span> agent/tool</span>
                 </div>
                 <div class="sidebar-controls">
-                    <label class="sidebar-checkbox"><input type="checkbox" id="expandAgentsCheckbox" checked> Expand agents</label>
-                    <label class="sidebar-checkbox"><input type="checkbox" id="showTurnsCheckbox" checked> Show turns</label>
+                    <span class="sidebar-controls-label">Timeline view:</span>
+                    <label class="sidebar-checkbox"><input type="checkbox" id="compactViewCheckbox"> compact</label>
+                </div>
+                <div class="sidebar-controls">
+                    <span class="sidebar-controls-label">Chat collapse:</span>
+                    <label class="sidebar-checkbox"><input type="checkbox" id="collapseAgentsCheckbox"> agents</label>
+                    <label class="sidebar-checkbox"><input type="checkbox" id="collapseToolsCheckbox"> tools</label>
                 </div>
                 <div class="sidebar-resize-handle" id="sidebarResizeHandle"></div>
             </div>
@@ -476,6 +481,9 @@
                     <textarea id="model-extra-params" class="settings-textarea" placeholder='{"enable_thinking": false}' rows="3"></textarea>
                     <span class="dialog-hint">Optional JSON object with extra parameters for API calls (e.g., enable_thinking, temperature)</span>
                 </div>
+                <div class="dialog-field">
+                    <label class="dialog-checkbox-label"><input type="checkbox" id="model-multimodal"> Supports vision / image input</label>
+                </div>
             </div>
             <div class="settings-dialog-actions">
                 <button class="settings-save-btn" onclick="saveModelFromDialog()">SAVE</button>
@@ -500,6 +508,6 @@
     </div>
 
     <script src="research-ui.js?v=23"></script>
-    <script src="script.js?v=88"></script>
+    <script src="script.js?v=90"></script>
 </body>
 </html>

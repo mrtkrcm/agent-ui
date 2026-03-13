@@ -138,6 +138,14 @@ function resetLocalState() {
     showAllTurns = true;
     agentCounters = getDefaultCounters();
 
+    // Reset sidebar checkboxes
+    const compactCb = document.getElementById('compactViewCheckbox');
+    if (compactCb) compactCb.checked = false;
+    const collapseAgentsCb = document.getElementById('collapseAgentsCheckbox');
+    if (collapseAgentsCb) collapseAgentsCb.checked = false;
+    const collapseToolsCb = document.getElementById('collapseToolsCheckbox');
+    if (collapseToolsCb) collapseToolsCb.checked = false;
+
     // Reset timeline data
     Object.keys(timelineData).forEach(k => delete timelineData[k]);
     timelineData[0] = { type: 'command', title: 'Task Center', events: [], parentTabId: null, isGenerating: false };
@@ -821,40 +829,61 @@ function initializeEventListeners() {
     }
 
     // Sidebar checkboxes
-    const expandAgentsCheckbox = document.getElementById('expandAgentsCheckbox');
-    const showTurnsCheckbox = document.getElementById('showTurnsCheckbox');
+    const compactViewCheckbox = document.getElementById('compactViewCheckbox');
+    const collapseAgentsCheckbox = document.getElementById('collapseAgentsCheckbox');
+    const collapseToolsCheckbox = document.getElementById('collapseToolsCheckbox');
 
-    if (expandAgentsCheckbox) {
-        expandAgentsCheckbox.addEventListener('change', () => {
-            if (expandAgentsCheckbox.checked) {
-                collapsedAgents.clear();
-            } else {
-                // Collapse all agent boxes
+    // Compact view: affects timeline only (collapse agents + hide turns)
+    if (compactViewCheckbox) {
+        compactViewCheckbox.addEventListener('change', () => {
+            const compact = compactViewCheckbox.checked;
+            if (compact) {
+                // Collapse all agent boxes in timeline
                 Object.entries(timelineData).forEach(([id, data]) => {
                     if (data.parentTabId !== null) {
                         collapsedAgents.add(String(id));
                     }
                 });
+                showAllTurns = false;
+            } else {
+                collapsedAgents.clear();
+                showAllTurns = true;
             }
             renderTimeline();
-            // Also collapse/expand action-widgets in the main chat
+        });
+    }
+
+    // Chat collapse: agents — affects action-widgets in chat only
+    if (collapseAgentsCheckbox) {
+        collapseAgentsCheckbox.addEventListener('change', () => {
+            const collapse = collapseAgentsCheckbox.checked;
             document.querySelectorAll('.action-widget').forEach(w => {
                 const toggle = w.querySelector('.widget-collapse-toggle');
-                if (expandAgentsCheckbox.checked) {
-                    w.classList.remove('collapsed');
-                    if (toggle) toggle.classList.remove('collapsed');
-                } else {
+                if (collapse) {
                     w.classList.add('collapsed');
                     if (toggle) toggle.classList.add('collapsed');
+                } else {
+                    w.classList.remove('collapsed');
+                    if (toggle) toggle.classList.remove('collapsed');
                 }
             });
         });
     }
 
-    if (showTurnsCheckbox) {
-        showTurnsCheckbox.addEventListener('change', () => {
-            showAllTurns = showTurnsCheckbox.checked;
-            renderTimeline();
+    // Chat collapse: tools — affects tool-cells in chat only
+    if (collapseToolsCheckbox) {
+        collapseToolsCheckbox.addEventListener('change', () => {
+            const collapse = collapseToolsCheckbox.checked;
+            document.querySelectorAll('.tool-cell').forEach(w => {
+                const toggle = w.querySelector('.widget-collapse-toggle');
+                if (collapse) {
+                    w.classList.add('collapsed');
+                    if (toggle) toggle.classList.add('collapsed');
+                } else {
+                    w.classList.remove('collapsed');
+                    if (toggle) toggle.classList.remove('collapsed');
+                }
+            });
         });
     }
 
@@ -2329,10 +2358,13 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         // Create tool-cell box (similar to code-cell)
                         const toolCell = document.createElement('div');
                         toolCell.className = 'tool-cell';
+                        if (document.getElementById('collapseToolsCheckbox')?.checked) {
+                            toolCell.classList.add('collapsed');
+                        }
                         toolCell.setAttribute('data-tool-name', data.tool);
                         const descHtml = description ? `<span class="tool-cell-desc">${escapeHtml(description)}</span>` : '';
                         toolCell.innerHTML = `
-                            <div class="tool-cell-label"><div class="widget-collapse-toggle"></div><span>${label}</span>${descHtml}${createSpinnerHtml()}</div>
+                            <div class="tool-cell-label"><div class="widget-collapse-toggle${document.getElementById('collapseToolsCheckbox')?.checked ? ' collapsed' : ''}"></div><span>${label}</span>${descHtml}${createSpinnerHtml()}</div>
                             <div class="tool-cell-input">${escapeHtml(description)}</div>
                         `;
                         toolCell.querySelector('.tool-cell-label').addEventListener('click', () => {
@@ -2785,15 +2817,19 @@ function updateLastCodeCell(chatContainer, output, isError, images) {
 function showActionWidget(chatContainer, action, message, targetTabId, taskId = null) {
     const widget = document.createElement('div');
     widget.className = 'action-widget';
+    if (document.getElementById('collapseAgentsCheckbox')?.checked) {
+        widget.classList.add('collapsed');
+    }
     widget.dataset.targetTabId = targetTabId;
 
     // Display task_id as title if provided
     const titleDisplay = taskId ? taskId : action.toUpperCase();
+    const agentCollapsed = document.getElementById('collapseAgentsCheckbox')?.checked;
 
     widget.innerHTML = `
         <div class="action-widget-clickable">
             <div class="action-widget-header">
-                <div class="widget-collapse-toggle"></div>
+                <div class="widget-collapse-toggle${agentCollapsed ? ' collapsed' : ''}"></div>
                 <span class="action-widget-type">${action.toUpperCase()}: ${escapeHtml(titleDisplay)}</span>
                 <div class="action-widget-bar-right">
                     <div class="orbit-indicator">
