@@ -348,7 +348,7 @@ def stream_image_execution(
     if not result_sent and image_store:
         from .agents import nudge_for_result
         nudge_produced_result = False
-        for event in nudge_for_result(client, model, messages, extra_params=extra_params, extra_result_data={"images": image_store}):
+        for event in nudge_for_result(client, model, messages, extra_params=extra_params, extra_result_data={"images": image_store}, call_number=debug_call_number):
             yield event
             if event.get("type") == "result":
                 nudge_produced_result = True

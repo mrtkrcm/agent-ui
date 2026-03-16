@@ -626,3 +626,19 @@ def execute_show_html(source: str, files_root: str = None) -> dict:
             "content": f"Failed to load HTML from '{source}': {e}",
             "html": None,
         }
+
+
+# ============================================================
+# Direct tool registry (used by command center)
+# ============================================================
+# Each entry combines the OpenAI tool schema with an execute function.
+# The execute function receives (args_dict, context_dict).
+
+DIRECT_TOOL_REGISTRY = {
+    "show_html": {
+        "schema": show_html,
+        "execute": lambda args, ctx: execute_show_html(
+            args.get("source", ""), files_root=ctx.get("files_root")
+        ),
+    },
+}

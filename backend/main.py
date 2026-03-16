@@ -23,6 +23,31 @@ _executor = ThreadPoolExecutor(max_workers=10)
 # Flag to signal shutdown to running threads
 _shutdown_flag = False
 
+
+async def _stream_sync_generator(sync_gen_func, *args, **kwargs):
+    """Run a sync generator in a thread, yielding SSE-formatted JSON lines.
+
+    This is the standard pattern for all agent handlers: wrap a blocking
+    sync generator so it doesn't block the async event loop.
+    """
+    loop = asyncio.get_event_loop()
+    queue = asyncio.Queue()
+
+    def run():
+        try:
+            for update in sync_gen_func(*args, **kwargs):
+                loop.call_soon_threadsafe(queue.put_nowait, update)
+        finally:
+            loop.call_soon_threadsafe(queue.put_nowait, None)
+
+    future = loop.run_in_executor(_executor, run)
+    while True:
+        update = await queue.get()
+        if update is None:
+            break
+        yield f"data: {json.dumps(update)}\n\n"
+    await asyncio.wrap_future(future)
+
 def signal_handler(signum, frame):
     """Handle Ctrl+C by setting shutdown flag and exiting"""
     global _shutdown_flag
@@ -366,48 +391,21 @@ async def _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, se
         return
 
     try:
-        # Create or reuse sandbox for this session
         if session_id not in SANDBOXES:
             os.environ["E2B_API_KEY"] = e2b_key
             SANDBOXES[session_id] = Sandbox.create(timeout=SANDBOX_TIMEOUT)
 
         sbx = SANDBOXES[session_id]
-
-        # Create OpenAI client with user's endpoint
         client = OpenAI(base_url=endpoint, api_key=token)
-
-        # Add system prompt for code agent (with file tree and styling context)
         system_prompt = get_system_prompt("code", frontend_context)
-        full_messages = [
-            {"role": "system", "content": system_prompt}
-        ] + messages
+        full_messages = [{"role": "system", "content": system_prompt}] + messages
 
-
-
-
-        # Stream code execution in a thread to avoid blocking the event loop
-        loop = asyncio.get_event_loop()
-        queue = asyncio.Queue()
-
-        def run_sync_generator():
-            try:
-                for update in stream_code_execution(client, model, full_messages, sbx, files_root=files_root or FILES_ROOT, extra_params=extra_params, abort_event=abort_event, multimodal=multimodal):
-                    loop.call_soon_threadsafe(queue.put_nowait, update)
-            finally:
-                loop.call_soon_threadsafe(queue.put_nowait, None)  # Signal completion
-
-        # Start the sync generator in a thread
-        future = loop.run_in_executor(_executor, run_sync_generator)
-
-        # Yield updates as they arrive
-        while True:
-            update = await queue.get()
-            if update is None:
-                break
-            yield f"data: {json.dumps(update)}\n\n"
-
-        # Wait for the thread to complete (handles exceptions)
-        await asyncio.wrap_future(future)
+        async for chunk in _stream_sync_generator(
+            stream_code_execution, client, model, full_messages, sbx,
+            files_root=files_root or FILES_ROOT, extra_params=extra_params,
+            abort_event=abort_event, multimodal=multimodal
+        ):
+            yield chunk
 
     except Exception as e:
         import traceback
@@ -417,7 +415,6 @@ async def _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, se
         # Check if this is a sandbox timeout error (502)
         error_str = str(e)
         if "502" in error_str or "sandbox was not found" in error_str.lower() or "timeout" in error_str.lower():
-            # Remove the timed-out sandbox from cache
             if session_id in SANDBOXES:
                 try:
                     SANDBOXES[session_id].kill()
@@ -425,10 +422,8 @@ async def _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, se
                     pass
                 del SANDBOXES[session_id]
 
-            # Notify user about timeout and retry
             yield f"data: {json.dumps({'type': 'info', 'content': 'Sandbox timed out. Creating new sandbox and retrying...'})}\n\n"
 
-            # Create a new sandbox and retry
             try:
                 os.environ["E2B_API_KEY"] = e2b_key
                 SANDBOXES[session_id] = Sandbox.create(timeout=SANDBOX_TIMEOUT)
@@ -436,25 +431,12 @@ async def _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, se
 
                 yield f"data: {json.dumps({'type': 'info', 'content': 'New sandbox created. Retrying execution...'})}\n\n"
 
-                # Retry code execution with new sandbox (in thread)
-                retry_queue = asyncio.Queue()
-
-                def run_retry_generator():
-                    try:
-                        for update in stream_code_execution(client, model, full_messages, sbx, files_root=files_root or FILES_ROOT, extra_params=extra_params, abort_event=abort_event, multimodal=multimodal):
-                            loop.call_soon_threadsafe(retry_queue.put_nowait, update)
-                    finally:
-                        loop.call_soon_threadsafe(retry_queue.put_nowait, None)
-
-                retry_future = loop.run_in_executor(_executor, run_retry_generator)
-
-                while True:
-                    update = await retry_queue.get()
-                    if update is None:
-                        break
-                    yield f"data: {json.dumps(update)}\n\n"
-
-                await asyncio.wrap_future(retry_future)
+                async for chunk in _stream_sync_generator(
+                    stream_code_execution, client, model, full_messages, sbx,
+                    files_root=files_root or FILES_ROOT, extra_params=extra_params,
+                    abort_event=abort_event, multimodal=multimodal
+                ):
+                    yield chunk
 
             except Exception as retry_error:
                 yield f"data: {json.dumps({'type': 'error', 'content': f'Failed to retry after timeout: {str(retry_error)}'})}\n\n"
@@ -523,29 +505,14 @@ async def _stream_research_agent_inner(messages, endpoint, token, model, serper_
         # Use max websites if provided, otherwise default to 50
         max_sites = max_websites if max_websites else 50
 
-        # Stream research in a thread to avoid blocking the event loop
-        loop = asyncio.get_event_loop()
-        queue = asyncio.Queue()
-
-        def run_sync_generator():
-            try:
-                for update in stream_research(client, model, question, serper_key, max_websites=max_sites, system_prompt=system_prompt, sub_agent_model=analysis_model, parallel_workers=workers, sub_agent_client=sub_agent_client, extra_params=extra_params, sub_agent_extra_params=sub_agent_extra_params, abort_event=abort_event):
-                    loop.call_soon_threadsafe(queue.put_nowait, update)
-            finally:
-                loop.call_soon_threadsafe(queue.put_nowait, None)  # Signal completion
-
-        # Start the sync generator in a thread
-        future = loop.run_in_executor(_executor, run_sync_generator)
-
-        # Yield updates as they arrive
-        while True:
-            update = await queue.get()
-            if update is None:
-                break
-            yield f"data: {json.dumps(update)}\n\n"
-
-        # Wait for the thread to complete (handles exceptions)
-        await asyncio.wrap_future(future)
+        async for chunk in _stream_sync_generator(
+            stream_research, client, model, question, serper_key,
+            max_websites=max_sites, system_prompt=system_prompt,
+            sub_agent_model=analysis_model, parallel_workers=workers,
+            sub_agent_client=sub_agent_client, extra_params=extra_params,
+            sub_agent_extra_params=sub_agent_extra_params, abort_event=abort_event
+        ):
+            yield chunk
 
     except Exception as e:
         import traceback
@@ -579,42 +546,16 @@ async def _stream_command_center_inner(messages, endpoint, token, model, tab_id,
         return
 
     try:
-        # Create OpenAI client
         client = OpenAI(base_url=endpoint, api_key=token)
-
-        # Add system prompt for command center (with file tree)
-        # Frontend sends full conversation history, so just prepend system prompt
         system_prompt = get_system_prompt("command")
         full_messages = [{"role": "system", "content": system_prompt}] + messages
 
-        logger.debug(f"tab_id={tab_id}, messages={len(messages)}, full_messages={len(full_messages)}")
-
-
-
-
-        # Stream command center execution in a thread to avoid blocking the event loop
-        loop = asyncio.get_event_loop()
-        queue = asyncio.Queue()
-
-        def run_sync_generator():
-            try:
-                for update in stream_command_center(client, model, full_messages, extra_params=extra_params, abort_event=abort_event, files_root=files_root or FILES_ROOT):
-                    loop.call_soon_threadsafe(queue.put_nowait, update)
-            finally:
-                loop.call_soon_threadsafe(queue.put_nowait, None)  # Signal completion
-
-        # Start the sync generator in a thread
-        future = loop.run_in_executor(_executor, run_sync_generator)
-
-        # Yield updates as they arrive
-        while True:
-            update = await queue.get()
-            if update is None:
-                break
-            yield f"data: {json.dumps(update)}\n\n"
-
-        # Wait for the thread to complete (handles exceptions)
-        await asyncio.wrap_future(future)
+        async for chunk in _stream_sync_generator(
+            stream_command_center, client, model, full_messages,
+            extra_params=extra_params, abort_event=abort_event,
+            files_root=files_root or FILES_ROOT
+        ):
+            yield chunk
 
     except Exception as e:
         import traceback
@@ -650,31 +591,14 @@ async def _stream_web_agent_inner(messages, endpoint, token, model, serper_key, 
 
     try:
         client = OpenAI(base_url=endpoint, api_key=token)
-
         system_prompt = get_system_prompt("agent")
         full_messages = [{"role": "system", "content": system_prompt}] + messages
 
-
-
-        loop = asyncio.get_event_loop()
-        queue = asyncio.Queue()
-
-        def run_sync_generator():
-            try:
-                for update in stream_agent_execution(client, model, full_messages, serper_key, extra_params=extra_params, abort_event=abort_event, multimodal=multimodal):
-                    loop.call_soon_threadsafe(queue.put_nowait, update)
-            finally:
-                loop.call_soon_threadsafe(queue.put_nowait, None)
-
-        future = loop.run_in_executor(_executor, run_sync_generator)
-
-        while True:
-            update = await queue.get()
-            if update is None:
-                break
-            yield f"data: {json.dumps(update)}\n\n"
-
-        await asyncio.wrap_future(future)
+        async for chunk in _stream_sync_generator(
+            stream_agent_execution, client, model, full_messages, serper_key,
+            extra_params=extra_params, abort_event=abort_event, multimodal=multimodal
+        ):
+            yield chunk
 
     except Exception as e:
         import traceback
@@ -716,31 +640,16 @@ async def _stream_image_agent_inner(messages, endpoint, token, model, hf_token, 
 
     try:
         client = OpenAI(base_url=endpoint, api_key=token)
-
         system_prompt = get_system_prompt("image")
         full_messages = [{"role": "system", "content": system_prompt}] + messages
 
-
-
-        loop = asyncio.get_event_loop()
-        queue = asyncio.Queue()
-
-        def run_sync_generator():
-            try:
-                for update in stream_image_execution(client, model, full_messages, hf_token, image_gen_model=image_gen_model, image_edit_model=image_edit_model, extra_params=extra_params, abort_event=abort_event, files_root=files_root, multimodal=multimodal):
-                    loop.call_soon_threadsafe(queue.put_nowait, update)
-            finally:
-                loop.call_soon_threadsafe(queue.put_nowait, None)
-
-        future = loop.run_in_executor(_executor, run_sync_generator)
-
-        while True:
-            update = await queue.get()
-            if update is None:
-                break
-            yield f"data: {json.dumps(update)}\n\n"
-
-        await asyncio.wrap_future(future)
+        async for chunk in _stream_sync_generator(
+            stream_image_execution, client, model, full_messages, hf_token,
+            image_gen_model=image_gen_model, image_edit_model=image_edit_model,
+            extra_params=extra_params, abort_event=abort_event,
+            files_root=files_root, multimodal=multimodal
+        ):
+            yield chunk
 
     except Exception as e:
         import traceback

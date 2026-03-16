@@ -15,16 +15,10 @@ function sanitizeUsername(name) {
 }
 
 // ============================================================
-// Agent Type Registry — single source of truth for the frontend
-// To add a new agent type, add an entry here and in backend/agents.py
+// Agent Type Registry — populated from backend /api/agents at startup
+// To add a new agent type, add an entry in backend/agents.py (single source of truth)
 // ============================================================
-const AGENT_REGISTRY = {
-    command:  { label: 'MAIN',      hasCounter: false, inMenu: false, inLauncher: false, placeholder: 'Enter message...' },
-    agent:    { label: 'AGENT',     hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
-    code:     { label: 'CODE',      hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
-    research: { label: 'RESEARCH',  hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
-    image:    { label: 'IMAGE',     hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Describe an image or paste a URL...' },
-};
+let AGENT_REGISTRY = {};
 // Virtual types used only in timeline rendering (not real agents)
 const VIRTUAL_TYPE_LABELS = { search: 'SEARCH', browse: 'BROWSE' };
 
@@ -69,7 +63,7 @@ let settings = {
     // New provider/model structure
     providers: {},  // providerId -> {name, endpoint, token}
     models: {},     // modelId -> {name, providerId, modelId (API model string)}
-    agents: Object.fromEntries(Object.keys(AGENT_REGISTRY).map(k => [k, ''])),
+    agents: {},  // Populated after AGENT_REGISTRY is fetched
     // Service API keys
     e2bKey: '',
     serperKey: '',
@@ -736,6 +730,27 @@ document.addEventListener('DOMContentLoaded', async () => {
             // After all retries fail, continue in single-user mode
         }
     }
+
+    // Fetch agent registry from backend (single source of truth)
+    try {
+        const agentsResp = await apiFetch('/api/agents');
+        const agentsData = await agentsResp.json();
+        for (const agent of agentsData.agents) {
+            AGENT_REGISTRY[agent.key] = agent;
+        }
+    } catch (e) {
+        console.error('Failed to fetch agent registry, using fallback');
+        // Minimal fallback so the app still works if backend is slow
+        AGENT_REGISTRY = {
+            command:  { label: 'MAIN',     hasCounter: false, inMenu: false, inLauncher: false, placeholder: 'Enter message...' },
+            agent:    { label: 'AGENT',    hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
+            code:     { label: 'CODE',     hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
+            research: { label: 'RESEARCH', hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Enter message...' },
+            image:    { label: 'IMAGE',    hasCounter: true,  inMenu: true,  inLauncher: true,  placeholder: 'Describe an image or paste a URL...' },
+        };
+    }
+    // Initialize settings.agents with registry keys (before loadSettings merges saved values)
+    settings.agents = Object.fromEntries(Object.keys(AGENT_REGISTRY).map(k => [k, '']));
 
     await loadSettings();
     applyTheme(settings.themeColor || 'forest');

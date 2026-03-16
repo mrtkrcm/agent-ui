@@ -250,6 +250,6 @@ def stream_agent_execution(
     # If agent finished without a <result>, nudge it for one
     if not has_result:
         from .agents import nudge_for_result
-        yield from nudge_for_result(client, model, messages, extra_params=extra_params)
+        yield from nudge_for_result(client, model, messages, extra_params=extra_params, call_number=debug_call_number)
 
     yield {"type": "done"}

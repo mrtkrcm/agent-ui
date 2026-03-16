@@ -526,10 +526,11 @@ def call_llm(client, model, messages, tools=None, extra_params=None, abort_event
     yield {"type": "error", "content": f"LLM error after {MAX_RETRIES} attempts: {str(last_error)}"}
 
 
-def nudge_for_result(client, model, messages, extra_params=None, extra_result_data=None):
+def nudge_for_result(client, model, messages, extra_params=None, extra_result_data=None, call_number=0):
     """Nudge an agent that finished without <result> tags to produce one.
 
-    This is a generator that yields SSE events (content, result_preview, result).
+    This is a generator that yields SSE events (content, result_preview, result,
+    plus debug_call_input/output from call_llm).
     Call it after an agent's tool loop when no <result> was found.
 
     Args:
@@ -539,6 +540,7 @@ def nudge_for_result(client, model, messages, extra_params=None, extra_result_da
         extra_params: Optional extra_body params for the LLM call
         extra_result_data: Optional dict of extra fields to include in result events
                            (e.g. {"figures": {...}} or {"images": {...}})
+        call_number: Current debug call number for sequential numbering
     """
     import re
     import logging
@@ -548,29 +550,35 @@ def nudge_for_result(client, model, messages, extra_params=None, extra_result_da
         "role": "user",
         "content": "Please provide your final answer now. Wrap it in <result> tags."
     })
-    try:
-        call_params = {"messages": messages, "model": model}
-        if extra_params:
-            call_params["extra_body"] = extra_params
-        response = client.chat.completions.create(**call_params)
-        nudge_content = response.choices[0].message.content or ""
-        result_match = re.search(r'<result>(.*?)</result>', nudge_content, re.DOTALL | re.IGNORECASE)
 
-        extra = extra_result_data or {}
+    response = None
+    for event in call_llm(client, model, messages, extra_params=extra_params, call_number=call_number):
+        if "_response" in event:
+            response = event["_response"]
+        else:
+            yield event
+            if event.get("type") in ("error", "aborted"):
+                return
 
-        if result_match:
-            result_content = result_match.group(1).strip()
-            thinking = re.sub(r'<result>.*?</result>', '', nudge_content, flags=re.DOTALL | re.IGNORECASE).strip()
-            if thinking:
-                yield {"type": "content", "content": thinking}
-            yield {"type": "result_preview", "content": result_content, **extra}
-            yield {"type": "result", "content": result_content, **extra}
-        elif nudge_content.strip():
-            # No result tags but got content — use it as the result
-            yield {"type": "result_preview", "content": nudge_content.strip(), **extra}
-            yield {"type": "result", "content": nudge_content.strip(), **extra}
-    except Exception as e:
-        _logger.warning(f"Result nudge failed: {e}")
+    if not response:
+        return
+
+    nudge_content = response.choices[0].message.content or ""
+    result_match = re.search(r'<result>(.*?)</result>', nudge_content, re.DOTALL | re.IGNORECASE)
+
+    extra = extra_result_data or {}
+
+    if result_match:
+        result_content = result_match.group(1).strip()
+        thinking = re.sub(r'<result>.*?</result>', '', nudge_content, flags=re.DOTALL | re.IGNORECASE).strip()
+        if thinking:
+            yield {"type": "content", "content": thinking}
+        yield {"type": "result_preview", "content": result_content, **extra}
+        yield {"type": "result", "content": result_content, **extra}
+    elif nudge_content.strip():
+        # No result tags but got content — use it as the result
+        yield {"type": "result_preview", "content": nudge_content.strip(), **extra}
+        yield {"type": "result", "content": nudge_content.strip(), **extra}
 
 
 def get_tools() -> list:

@@ -9,13 +9,10 @@ logger = logging.getLogger(__name__)
 
 # Tool definitions derived from agent registry
 from .agents import get_tools, get_agent_type_map, get_tool_arg
-from .tools import show_html as show_html_tool, execute_show_html
+from .tools import DIRECT_TOOL_REGISTRY
 
 # Combine agent-launch tools with direct tools
-TOOLS = get_tools() + [show_html_tool]
-
-# Direct tools that execute synchronously (not sub-agent launches)
-DIRECT_TOOLS = {"show_html"}
+TOOLS = get_tools() + [t["schema"] for t in DIRECT_TOOL_REGISTRY.values()]
 
 MAX_TURNS = 10  # Limit conversation turns in command center
 
@@ -83,7 +80,7 @@ def stream_command_center(client, model: str, messages: List[Dict], extra_params
                     return
 
                 # --- Direct tools (execute synchronously) ---
-                if function_name in DIRECT_TOOLS:
+                if function_name in DIRECT_TOOL_REGISTRY:
                     # Emit tool_start for frontend
                     yield {
                         "type": "tool_start",
@@ -94,11 +91,9 @@ def stream_command_center(client, model: str, messages: List[Dict], extra_params
                         "thinking": content,
                     }
 
-                    # Execute the tool
-                    if function_name == "show_html":
-                        result = execute_show_html(args.get("source", ""), files_root=files_root)
-                    else:
-                        result = {"content": f"Unknown direct tool: {function_name}"}
+                    # Execute the tool via registry
+                    tool_entry = DIRECT_TOOL_REGISTRY[function_name]
+                    result = tool_entry["execute"](args, {"files_root": files_root})
 
                     # Emit tool_result for frontend
                     yield {

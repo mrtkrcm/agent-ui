@@ -526,7 +526,7 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
     # If agent finished without a <result>, nudge it for one
     if not has_result:
         from .agents import nudge_for_result
-        yield from nudge_for_result(client, model, messages, extra_params=extra_params, extra_result_data={"figures": figure_data})
+        yield from nudge_for_result(client, model, messages, extra_params=extra_params, extra_result_data={"figures": figure_data}, call_number=debug_call_number)
 
     # Send done signal
     yield {"type": "done"}
