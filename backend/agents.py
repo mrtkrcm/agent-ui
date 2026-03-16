@@ -4,7 +4,7 @@ Centralized Agent Type Registry.
 Adding a new agent type:
   1. Add an entry to AGENT_REGISTRY below
   2. Implement its streaming handler (or use "builtin:chat" for simple LLM proxy)
-  3. Add the same entry to AGENT_REGISTRY in frontend/script.js
+  The frontend fetches the registry from GET /api/agents at startup — no JS changes needed.
 
 SSE Event Protocol — every handler emits `data: {JSON}\\n\\n` lines with a `type` field.
 

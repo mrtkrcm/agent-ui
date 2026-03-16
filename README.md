@@ -34,7 +34,14 @@ backend/
 
 frontend/
 ├── index.html      # Entry point
-├── script.js       # Application logic, agent registry, settings, themes
+├── utils.js        # Global state, shared helpers (setupInputListeners, closeAllPanels)
+├── timeline.js     # Sidebar timeline data + rendering
+├── sessions.js     # Session CRUD + panel
+├── tabs.js         # Tab creation/switching, sendMessage
+├── streaming.js    # SSE streaming, code cells, action widgets, markdown
+├── workspace.js    # Workspace serialize/restore
+├── settings.js     # Settings CRUD, themes, debug/files/sessions panels
+├── app.js          # Initialization, event listeners, DOMContentLoaded
 ├── style.css       # All styles (CSS custom properties for theming)
 └── research-ui.js  # Research-specific UI components
 ```
@@ -50,7 +57,7 @@ frontend/
 
 ### Adding a New Agent
 
-Two files need matching entries: `backend/agents.py` and `frontend/script.js`.
+Only the backend needs changes — the frontend fetches the registry from `GET /api/agents` at startup.
 
 **1. Backend registry** — add to `AGENT_REGISTRY` in `backend/agents.py`:
 
@@ -125,9 +132,9 @@ elif request.agent_type == "my_agent":
 
 ### Adding a Direct Tool
 
-Direct tools execute synchronously in the command center (no sub-agent spawned).
+Direct tools execute synchronously in the command center (no sub-agent spawned). Only two files need changes.
 
-**1. Define the tool** in `backend/tools.py`:
+**1. Define the tool schema + execute function** in `backend/tools.py`:
 
 ```python
 my_tool = {
@@ -145,25 +152,25 @@ my_tool = {
     }
 }
 
-def execute_my_tool(input: str) -> dict:
+def execute_my_tool(input: str, files_root: str = None) -> dict:
     return {"content": "Result text for the LLM", "extra_data": "..."}
 ```
 
-**2. Register it** in `backend/command.py`:
+**2. Register it** in `DIRECT_TOOL_REGISTRY` at the bottom of `backend/tools.py`:
 
 ```python
-from .tools import my_tool, execute_my_tool
-
-TOOLS = get_tools() + [show_html_tool, my_tool]
-DIRECT_TOOLS = {"show_html", "my_tool"}
+DIRECT_TOOL_REGISTRY = {
+    "show_html": { ... },  # existing
+    "my_tool": {
+        "schema": my_tool,
+        "execute": lambda args, ctx: execute_my_tool(
+            args.get("input", ""), files_root=ctx.get("files_root")
+        ),
+    },
+}
 ```
 
-**3. Add execution handler** in the `stream_command_center` function (same file):
-
-```python
-if function_name == "my_tool":
-    result = execute_my_tool(args.get("input"))
-```
+That's it — `command.py` automatically picks up tools from the registry.
 
 ### Modifying System Prompts
 
@@ -189,7 +196,7 @@ Settings are stored in `workspace/settings.json` and managed via the Settings pa
 
 ### Creating a Theme
 
-Themes are CSS custom property sets defined in `frontend/script.js`.
+Themes are CSS custom property sets defined in `frontend/settings.js`.
 
 **Add to `themeColors` object** (search for `const themeColors`):
 
@@ -252,14 +259,47 @@ All agents communicate via Server-Sent Events. Each event is a JSON object with 
 | `code_start` | `{code}` — code execution started |
 | `code` | `{output, error, images}` — code execution result |
 
+## Key Patterns & Conventions
+
+### Backend
+
+- **Single source of truth**: `AGENT_REGISTRY` in `backend/agents.py` defines all agent types. The frontend fetches it via `GET /api/agents` — never duplicate agent definitions.
+- **LLM calls**: Always use `call_llm()` from `agents.py` — it handles retries, abort checking, and emits `debug_call_input`/`debug_call_output` events for the debug panel.
+- **Streaming pattern**: Agent handlers are sync generators yielding event dicts. `_stream_sync_generator()` in `main.py` wraps them for async SSE delivery — never duplicate the async queue boilerplate.
+- **Direct tools**: `DIRECT_TOOL_REGISTRY` in `tools.py` maps tool name → `{schema, execute}`. `command.py` dispatches automatically.
+- **Result nudging**: When an agent finishes without `<result>` tags, `nudge_for_result()` in `agents.py` asks the LLM for a final answer. It uses `call_llm` internally.
+
+### Frontend
+
+- **No build system**: Plain `<script>` tags in `index.html`, no bundler. Files share `window` scope.
+- **Load order matters**: `utils.js` loads first (declares all globals), then other files. Cross-file function calls are fine because they happen at runtime, not parse time.
+- **Global state** lives in `utils.js`: `AGENT_REGISTRY`, `settings`, `activeTabId`, `tabCounter`, `timelineData`, `debugHistory`, `globalFigureRegistry`, etc.
+- **Shared helpers** (also in `utils.js`):
+  - `setupInputListeners(container, tabId)` — wires textarea auto-resize, Enter-to-send, send button click
+  - `setupCollapseToggle(cell, labelSelector)` — wires click-to-collapse on tool/code cells
+  - `closeAllPanels()` — closes all right-side panels (settings, debug, files, sessions)
+- **Markdown rendering**: `parseMarkdown()` in `streaming.js` is the single entry point (marked + KaTeX + Prism).
+- **Panel toggle pattern**: Call `closeAllPanels()` first, then add `.active` to the panel being opened.
+- **Workspace persistence**: Changes auto-save via `saveWorkspaceDebounced()`. Tab state is serialized to JSON and posted to `/api/workspace`.
+- **Cache busting**: Bump `?v=N` query params in `index.html` when changing JS/CSS files.
+
+### Naming
+
+- Backend: `stream_<agent>_execution()` for the sync generator, `_stream_<agent>_inner()` for the async wrapper in `main.py`
+- Frontend: Agent types use short keys (`code`, `agent`, `research`, `image`, `command`)
+- CSS: `--theme-*` for accent colors, `--bg-*` / `--text-*` / `--border-*` for surface colors
+
 ## Testing
 
 ```bash
+make dev            # Start server at http://localhost:8765
 make test           # Run all tests
 make test-backend   # Backend API tests (pytest)
 make test-frontend  # Frontend unit tests (vitest)
 make test-e2e       # E2E browser tests (playwright)
 ```
+
+Verify backend imports: `python -c "from backend.command import stream_command_center"`
 
 ## Deployment
 
