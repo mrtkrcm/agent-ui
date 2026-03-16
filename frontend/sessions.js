@@ -20,11 +20,13 @@ function showSessionSelector(sessions) {
     const sessionIndicator = document.getElementById('sessionIndicator');
     const inputArea = document.getElementById('commandInputArea');
 
-    // Show welcome message and session selector
+    // Show welcome message and session selector, hide sidebar
     if (welcome) welcome.style.display = 'block';
     if (selector) selector.style.display = 'block';
     if (sessionIndicator) sessionIndicator.style.display = 'none';
     if (inputArea) inputArea.style.display = 'none';
+    const sidebar = document.getElementById('agentsSidebar');
+    if (sidebar) sidebar.style.display = 'none';
 
     // Populate existing sessions dropdown
     const select = document.getElementById('existingSessionSelect');
@@ -45,11 +47,13 @@ function hideSessionSelector() {
     const sessionIndicator = document.getElementById('sessionIndicator');
     const inputArea = document.getElementById('commandInputArea');
 
-    // Hide session selector, keep welcome visible, show session indicator and input
+    // Hide session selector, show session indicator, input, and sidebar
     if (selector) selector.style.display = 'none';
     if (welcome) welcome.style.display = 'block';
     if (sessionIndicator) sessionIndicator.style.display = 'block';
     if (inputArea) inputArea.style.display = 'block';
+    const sidebar = document.getElementById('agentsSidebar');
+    if (sidebar) sidebar.style.display = '';
 }
 
 async function onSessionSelected(sessionName) {

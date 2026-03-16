@@ -48,6 +48,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Always show session selector on load (don't auto-resume last session)
     const sessionsData = await fetchSessions();
     showSessionSelector(sessionsData.sessions);
+
+    // Compute line heights for the static welcome diagram (after layout)
+    requestAnimationFrame(() => updateTimelineLines());
 });
 
 // ============================================================
