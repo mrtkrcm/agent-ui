@@ -388,6 +388,144 @@ def get_system_prompt(agent_key: str) -> str:
     return prompt
 
 
+def serialize_llm_response(response):
+    """Extract raw LLM response into a JSON-serializable dict."""
+    choice = response.choices[0]
+    msg = choice.message
+    result = {"role": "assistant", "content": msg.content or ""}
+    if msg.tool_calls:
+        result["tool_calls"] = [
+            {
+                "id": tc.id,
+                "type": "function",
+                "function": {
+                    "name": tc.function.name,
+                    "arguments": tc.function.arguments,
+                },
+            }
+            for tc in msg.tool_calls
+        ]
+    return result
+
+
+MAX_RETRIES = 3
+RETRY_DELAYS = [2, 5, 10]
+
+
+def parse_llm_error(error: Exception) -> dict:
+    """Parse LLM error to extract useful message for frontend."""
+    import json as _json
+    import re as _re
+    error_str = str(error)
+    try:
+        json_match = _re.search(r'\{.*\}', error_str)
+        if json_match:
+            error_data = _json.loads(json_match.group())
+            return {
+                "message": error_data.get("message", error_str),
+                "type": error_data.get("type", "unknown_error"),
+                "retryable": error_data.get("type") == "too_many_requests_error" or "429" in error_str,
+            }
+    except Exception:
+        pass
+
+    retryable = any(x in error_str.lower() for x in ["429", "rate limit", "too many requests", "overloaded", "high traffic"])
+    return {"message": error_str, "type": "unknown_error", "retryable": retryable}
+
+
+def call_llm(client, model, messages, tools=None, extra_params=None, abort_event=None, call_number=0):
+    """Centralized LLM call with retries and debug event emission.
+
+    Generator that yields:
+      - {"type": "debug_call_input", ...}  before the call
+      - {"type": "debug_call_output", ...} after success or final failure
+      - {"type": "retry", ...}             on retryable errors
+      - {"type": "error", ...}             on fatal errors
+      - {"type": "aborted"}                if abort_event fires during retry wait
+      - {"_response": response}            the actual OpenAI response (not an SSE event)
+
+    The caller should forward all dicts to the SSE stream except those with "_response".
+
+    Returns call_number (incremented) via the last yielded dict's "call_number" field.
+    """
+    import copy
+    import time
+
+    call_number += 1
+
+    # Emit input before the call
+    yield {
+        "type": "debug_call_input",
+        "call_number": call_number,
+        "messages": copy.deepcopy(messages),
+    }
+
+    response = None
+    last_error = None
+
+    for attempt in range(MAX_RETRIES):
+        try:
+            call_params = {
+                "messages": messages,
+                "model": model,
+            }
+            if tools:
+                call_params["tools"] = tools
+                call_params["tool_choice"] = "auto"
+            if extra_params:
+                call_params["extra_body"] = extra_params
+
+            response = client.chat.completions.create(**call_params)
+
+            # Emit output on success
+            yield {
+                "type": "debug_call_output",
+                "call_number": call_number,
+                "response": serialize_llm_response(response),
+            }
+
+            # Yield the actual response object for the caller
+            yield {"_response": response, "_call_number": call_number}
+            return
+
+        except Exception as e:
+            last_error = e
+            error_info = parse_llm_error(e)
+
+            # Emit debug output for every failed attempt
+            yield {
+                "type": "debug_call_output",
+                "call_number": call_number,
+                "error": error_info["message"],
+                "attempt": attempt + 1,
+                "retryable": error_info["retryable"],
+            }
+
+            if attempt < MAX_RETRIES - 1 and error_info["retryable"]:
+                delay = RETRY_DELAYS[attempt]
+                yield {
+                    "type": "retry",
+                    "attempt": attempt + 1,
+                    "max_attempts": MAX_RETRIES,
+                    "delay": delay,
+                    "message": error_info["message"],
+                    "error_type": error_info.get("type", "unknown_error"),
+                }
+                if abort_event:
+                    abort_event.wait(delay)
+                    if abort_event.is_set():
+                        yield {"type": "aborted"}
+                        return
+                else:
+                    time.sleep(delay)
+            else:
+                yield {"type": "error", "content": error_info["message"]}
+                return
+
+    # Should not reach here, but just in case
+    yield {"type": "error", "content": f"LLM error after {MAX_RETRIES} attempts: {str(last_error)}"}
+
+
 def nudge_for_result(client, model, messages, extra_params=None, extra_result_data=None):
     """Nudge an agent that finished without <result> tags to produce one.
 

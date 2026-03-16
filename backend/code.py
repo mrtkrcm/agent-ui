@@ -16,37 +16,6 @@ logger = logging.getLogger(__name__)
 TOOLS = [execute_code, upload_files, download_files]
 
 MAX_TURNS = 40
-MAX_RETRIES = 3  # Maximum retries for LLM calls
-RETRY_DELAYS = [2, 5, 10]  # Delay in seconds for each retry attempt
-
-
-def parse_llm_error(error: Exception) -> dict:
-    """Parse LLM error to extract useful message for frontend"""
-    error_str = str(error)
-
-    # Try to extract JSON error message
-    try:
-        json_match = re.search(r'\{.*\}', error_str)
-        if json_match:
-            error_data = json.loads(json_match.group())
-            return {
-                "message": error_data.get("message", error_str),
-                "type": error_data.get("type", "unknown_error"),
-                "code": error_data.get("code", "unknown"),
-                "retryable": error_data.get("type") == "too_many_requests_error" or "429" in error_str
-            }
-    except:
-        pass
-
-    # Check for common retryable errors
-    retryable = any(x in error_str.lower() for x in ["429", "rate limit", "too many requests", "overloaded", "high traffic"])
-
-    return {
-        "message": error_str,
-        "type": "unknown_error",
-        "code": "unknown",
-        "retryable": retryable
-    }
 
 
 def parse_execution_result(execution, max_output_length=4000):
@@ -220,11 +189,14 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
         files_root: Root directory for file uploads (optional)
         extra_params: Extra parameters for API calls (optional)
     """
+    from .agents import call_llm
+
     turns = 0
     done = False
     figure_counter = 0  # Track figure numbers
     figure_data = {}  # Store figure data by name for result rendering
     has_result = False
+    debug_call_number = 0
 
     while not done and turns < MAX_TURNS:
         # Check abort before each turn
@@ -234,53 +206,18 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
 
         turns += 1
 
-        # Retry loop for LLM calls
+        # LLM call with retries and debug events
         response = None
-        last_error = None
-
-        for attempt in range(MAX_RETRIES):
-            try:
-                # Call LLM with tools
-                call_params = {
-                    "messages": messages,
-                    "model": model,
-                    "tools": TOOLS,
-                    "tool_choice": "auto",
-                }
-                # Apply any extra params via extra_body (for OpenAI SDK compatibility)
-                if extra_params:
-                    call_params["extra_body"] = extra_params
-                response = client.chat.completions.create(**call_params)
-                break  # Success, exit retry loop
-            except Exception as e:
-                last_error = e
-                error_info = parse_llm_error(e)
-
-                if attempt < MAX_RETRIES - 1 and error_info["retryable"]:
-                    delay = RETRY_DELAYS[attempt]
-                    yield {
-                        "type": "retry",
-                        "attempt": attempt + 1,
-                        "max_attempts": MAX_RETRIES,
-                        "delay": delay,
-                        "message": error_info["message"],
-                        "error_type": error_info["type"]
-                    }
-                    import time
-                    if abort_event:
-                        abort_event.wait(delay)
-                        if abort_event.is_set():
-                            yield {"type": "aborted"}
-                            return
-                    else:
-                        time.sleep(delay)
-                else:
-                    # Final attempt failed or non-retryable error
-                    yield {"type": "error", "content": error_info["message"]}
+        for event in call_llm(client, model, messages, tools=TOOLS, extra_params=extra_params, abort_event=abort_event, call_number=debug_call_number):
+            if "_response" in event:
+                response = event["_response"]
+                debug_call_number = event["_call_number"]
+            else:
+                yield event
+                if event.get("type") in ("error", "aborted"):
                     return
 
         if response is None:
-            yield {"type": "error", "content": f"LLM error after {MAX_RETRIES} attempts: {str(last_error)}"}
             return
 
         # Get response

@@ -569,3 +569,60 @@ def extract_and_download_images(markdown: str, max_images: int = 5) -> List[str]
 # Keep old name as alias
 def execute_read_image_url(url: str) -> Optional[str]:
     return execute_read_image(url)
+
+
+# ============================================================
+# HTML display tool (used by command center)
+# ============================================================
+
+show_html = {
+    "type": "function",
+    "function": {
+        "name": "show_html",
+        "description": "Display HTML content in the chat. Accepts either a file path to an HTML file or a raw HTML string. Use this to show interactive visualizations, maps, charts, or any HTML content produced by a code agent.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "source": {
+                    "type": "string",
+                    "description": "Either a file path (e.g., 'workspace/map.html') or a raw HTML string (starting with '<')"
+                }
+            },
+            "required": ["source"]
+        }
+    }
+}
+
+
+def execute_show_html(source: str, files_root: str = None) -> dict:
+    """Load HTML from a file path or use a raw HTML string.
+
+    Returns dict with:
+        - "content": str description for the LLM
+        - "html": the HTML content string (or None on error)
+    """
+    import os
+
+    if source.strip().startswith("<"):
+        return {
+            "content": "Rendered inline HTML content.",
+            "html": source,
+        }
+
+    # File path — resolve relative to files_root
+    file_path = source
+    if files_root and not os.path.isabs(file_path):
+        file_path = os.path.join(files_root, file_path)
+
+    try:
+        with open(file_path, "r", encoding="utf-8") as f:
+            html_content = f.read()
+        return {
+            "content": f"Rendered HTML from file: {source}",
+            "html": html_content,
+        }
+    except Exception as e:
+        return {
+            "content": f"Failed to load HTML from '{source}': {e}",
+            "html": None,
+        }

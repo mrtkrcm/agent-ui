@@ -97,6 +97,10 @@ const toolCallIds = {};
 // Maps "figure_1" -> {type, data} and "image_1" -> {type: "png", data: base64}
 const globalFigureRegistry = {};
 
+// Debug: per-tab LLM call history (populated by SSE debug_call_input/output events)
+// Maps tabId -> [{call_number, timestamp, input, output, error}]
+const debugHistory = {};
+
 // Track agents by task_id for reuse (maps task_id -> tabId)
 const taskIdToTabId = {};
 
@@ -133,6 +137,7 @@ function resetLocalState() {
     Object.keys(actionWidgets).forEach(k => delete actionWidgets[k]);
     Object.keys(toolCallIds).forEach(k => delete toolCallIds[k]);
     Object.keys(globalFigureRegistry).forEach(k => delete globalFigureRegistry[k]);
+    Object.keys(debugHistory).forEach(k => delete debugHistory[k]);
     Object.keys(taskIdToTabId).forEach(k => delete taskIdToTabId[k]);
     researchQueryTabIds = {};
     showAllTurns = true;
@@ -2107,7 +2112,7 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                     const data = JSON.parse(line.slice(6));
 
                     // Hide progress widget on first meaningful response
-                    if (!progressHidden && data.type !== 'generating' && data.type !== 'retry') {
+                    if (!progressHidden && data.type !== 'generating' && data.type !== 'retry' && !data.type.startsWith('debug_')) {
                         hideProgressWidget(chatContainer);
                         progressHidden = true;
                     }
@@ -2329,7 +2334,8 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                             'generate_image': 'GENERATE',
                             'edit_image': 'EDIT',
                             'read_image_url': 'LOAD IMAGE',
-                            'read_image': 'LOAD IMAGE'
+                            'read_image': 'LOAD IMAGE',
+                            'show_html': 'HTML'
                         };
                         const toolDescriptions = {
                             'web_search': data.args?.query || '',
@@ -2338,22 +2344,27 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                             'generate_image': data.args?.prompt || '',
                             'edit_image': `${data.args?.prompt || ''} (from ${data.args?.source || ''})`,
                             'read_image_url': data.args?.url || '',
-                            'read_image': data.args?.source || ''
+                            'read_image': data.args?.source || '',
+                            'show_html': data.args?.source?.substring(0, 80) || ''
                         };
                         const label = toolLabels[data.tool] || data.tool.toUpperCase();
                         const description = toolDescriptions[data.tool] || '';
 
                         // Store tool call in DOM for history reconstruction
-                        const toolCallMsg = document.createElement('div');
-                        toolCallMsg.className = 'message assistant';
-                        toolCallMsg.style.display = 'none';
+                        // Reuse currentMessageEl (from thinking) if it exists, like launch events do
+                        let toolCallMsg = currentMessageEl;
+                        if (!toolCallMsg) {
+                            toolCallMsg = document.createElement('div');
+                            toolCallMsg.className = 'message assistant';
+                            toolCallMsg.style.display = 'none';
+                            chatContainer.appendChild(toolCallMsg);
+                        }
                         toolCallMsg.setAttribute('data-tool-call', JSON.stringify({
                             tool_call_id: data.tool_call_id,
                             function_name: data.tool,
                             arguments: data.arguments,
                             thinking: data.thinking || ''
                         }));
-                        chatContainer.appendChild(toolCallMsg);
 
                         // Create tool-cell box (similar to code-cell)
                         const toolCell = document.createElement('div');
@@ -2427,6 +2438,21 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         } else if ((data.tool === 'generate_image' || data.tool === 'edit_image' || data.tool === 'read_image_url' || data.tool === 'read_image') && !data.image) {
                             const errMsg = data.response || 'Failed to process image';
                             outputHtml = `<div class="tool-cell-read-summary">${escapeHtml(errMsg)}</div>`;
+                        } else if (data.tool === 'show_html' && data.result?.html) {
+                            // Create iframe programmatically to avoid escaping issues with srcdoc
+                            if (lastToolCell) {
+                                const outputEl = document.createElement('div');
+                                outputEl.className = 'tool-cell-output';
+                                const iframe = document.createElement('iframe');
+                                iframe.className = 'show-html-iframe';
+                                iframe.sandbox = 'allow-scripts allow-same-origin';
+                                iframe.srcdoc = data.result.html;
+                                outputEl.appendChild(iframe);
+                                lastToolCell.appendChild(outputEl);
+                            }
+                        } else if (data.tool === 'show_html' && !data.result?.html) {
+                            const errMsg = data.response || 'Failed to load HTML';
+                            outputHtml = `<div class="tool-cell-read-summary">${escapeHtml(errMsg)}</div>`;
                         }
 
                         if (outputHtml && lastToolCell) {
@@ -2489,6 +2515,29 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
 
                         // Reset current message element so any subsequent thinking starts fresh
                         currentMessageEl = null;
+
+                    } else if (data.type === 'debug_call_input') {
+                        // Debug: LLM call input (before API call)
+                        if (!debugHistory[tabId]) debugHistory[tabId] = [];
+                        debugHistory[tabId].push({
+                            call_number: data.call_number,
+                            timestamp: new Date().toLocaleTimeString(),
+                            input: data.messages,
+                            output: null,
+                            error: null
+                        });
+                        if (document.getElementById('debugPanel')?.classList.contains('active')) loadDebugMessages();
+
+                    } else if (data.type === 'debug_call_output') {
+                        // Debug: LLM call output (after API call)
+                        // Match the last pending call (call_numbers reset per streaming request)
+                        const calls = debugHistory[tabId] || [];
+                        const call = calls.findLast(c => c.output === null && c.error === null);
+                        if (call) {
+                            call.output = data.response || null;
+                            call.error = data.error || null;
+                        }
+                        if (document.getElementById('debugPanel')?.classList.contains('active')) loadDebugMessages();
 
                     } else if (data.type === 'aborted') {
                         // Agent was aborted by user
@@ -3264,6 +3313,14 @@ function restoreWorkspace(workspace) {
         }
     }
 
+    // Restore debug history
+    if (workspace.debugHistory) {
+        Object.keys(debugHistory).forEach(k => delete debugHistory[k]);
+        for (const [tabId, calls] of Object.entries(workspace.debugHistory)) {
+            debugHistory[tabId] = calls;
+        }
+    }
+
     // Restore tabs (skip command center as it already exists in HTML)
     const tabs = workspace.tabs || [];
     for (const tabData of tabs) {
@@ -3636,7 +3693,8 @@ function serializeWorkspace() {
         activeTabId: activeTabId,
         agentCounters: agentCounters,
         tabs: [],
-        timelineData: serializeTimelineData()
+        timelineData: serializeTimelineData(),
+        debugHistory: debugHistory
     };
 
     // Serialize command center (tab 0)
@@ -4767,7 +4825,6 @@ function openImageModal(src) {
 const debugPanel = document.getElementById('debugPanel');
 const debugBtn = document.getElementById('debugBtn');
 const debugClose = document.getElementById('debugClose');
-const debugRefresh = document.getElementById('debugRefresh');
 const debugContent = document.getElementById('debugContent');
 
 // Toggle debug panel
@@ -4810,57 +4867,77 @@ if (debugClose) {
     });
 }
 
-// Refresh debug messages
-if (debugRefresh) {
-    debugRefresh.addEventListener('click', () => {
-        loadDebugMessages();
-    });
-}
 
 // Load debug messages from backend
-async function loadDebugMessages() {
-    try {
-        debugContent.innerHTML = '<div style="padding: 10px; color: #666;">Loading...</div>';
-
-        // Get current active tab ID
-        const activeTab = document.querySelector('.tab.active');
-        const tabId = activeTab ? activeTab.dataset.tabId : '0';
-
-        const response = await apiFetch(`/api/debug/messages/${tabId}`);
-
-        if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
+function formatDebugJson(obj) {
+    /**
+     * Format an object as HTML-escaped JSON, replacing base64 image data
+     * with clickable placeholders that show a thumbnail on hover.
+     */
+    // Collect base64 images and replace with placeholders before escaping
+    const images = [];
+    const json = JSON.stringify(obj, null, 2);
+    const placeholder = json.replace(
+        /"(data:image\/[^;]+;base64,)([A-Za-z0-9+/=\n]{200,})"/g,
+        (match, prefix, b64) => {
+            const idx = images.length;
+            const sizeKB = (b64.length * 0.75 / 1024).toFixed(1);
+            images.push(prefix + b64);
+            return `"__DEBUG_IMG_${idx}_${sizeKB}KB__"`;
         }
+    );
+    // Now HTML-escape the JSON (placeholders are safe ASCII)
+    let html = escapeHtml(placeholder);
+    // Replace placeholders with hoverable image thumbnails
+    html = html.replace(/__DEBUG_IMG_(\d+)_([\d.]+KB)__/g, (match, idx, size) => {
+        const src = images[parseInt(idx)];
+        return `<span class="debug-image-placeholder" onmouseenter="this.querySelector('.debug-image-tooltip').style.display='block'" onmouseleave="this.querySelector('.debug-image-tooltip').style.display='none'">[image ${size}]<span class="debug-image-tooltip"><img src="${src}"></span></span>`;
+    });
+    return html;
+}
 
-        const data = await response.json();
+function loadDebugMessages() {
+    const calls = debugHistory[activeTabId] || [];
 
-        if (data.calls && data.calls.length > 0) {
-            // Create collapsible UI for each API call
-            let html = '';
-            data.calls.forEach((call, index) => {
-                const isExpanded = index === data.calls.length - 1; // Expand only the last call by default
-                html += `<div class="debug-call-item"><div class="debug-call-header" onclick="toggleDebugCall(${index})"><span class="debug-call-arrow" id="arrow-${index}">${isExpanded ? '▼' : '▶'}</span><span class="debug-call-title">LLM Call #${call.call_number}</span><span class="debug-call-time">${call.timestamp}</span></div><pre class="debug-call-content" id="call-${index}" style="display: ${isExpanded ? 'block' : 'none'};">${JSON.stringify(call.messages, null, 2)}</pre></div>`;
-            });
-            debugContent.innerHTML = html;
-        } else {
-            debugContent.innerHTML = '<div style="padding: 10px; color: #666;">No message history available yet.<br><br>Send a message in this tab to see the message history here.</div>';
-        }
-    } catch (error) {
-        console.error('Failed to load debug messages:', error);
-        debugContent.innerHTML = `<div style="padding: 10px; color: #d32f2f;">Error loading debug messages: ${error.message}</div>`;
+    if (calls.length === 0) {
+        debugContent.innerHTML = '<div style="padding: 10px; color: var(--text-secondary);">No LLM calls recorded yet.<br><br>Send a message in this tab to see the call history here.</div>';
+        return;
     }
+
+    debugContent.innerHTML = calls.map((call, i) => {
+        const isLast = i === calls.length - 1;
+        const arrow = isLast ? '▼' : '▶';
+        const display = isLast ? 'block' : 'none';
+        const msgCount = call.input ? call.input.length : 0;
+
+        const inputHtml = call.input ? formatDebugJson(call.input) : '<em>No input</em>';
+
+        let outputHtml;
+        if (call.error) {
+            outputHtml = `<span style="color: #d32f2f;">${escapeHtml(call.error)}</span>`;
+        } else if (call.output) {
+            outputHtml = formatDebugJson(call.output);
+        } else {
+            outputHtml = '<em>Pending...</em>';
+        }
+
+        return `<div class="debug-call-item${isLast ? ' expanded' : ''}" id="callitem-${i}"><div class="debug-call-header" onclick="toggleDebugCall(${i})"><span class="debug-call-arrow" id="arrow-${i}">${arrow}</span><span class="debug-call-title">Call #${i + 1}</span><span class="debug-call-time">${call.timestamp}</span></div><div class="debug-call-content" id="call-${i}" style="display: ${display};"><div class="debug-section-label">INPUT (${msgCount} messages)</div><pre>${inputHtml}</pre><div class="debug-section-label">OUTPUT</div><pre>${outputHtml}</pre></div></div>`;
+    }).join('');
 }
 
 // Toggle debug call expansion
 window.toggleDebugCall = function(index) {
     const content = document.getElementById(`call-${index}`);
     const arrow = document.getElementById(`arrow-${index}`);
+    const item = document.getElementById(`callitem-${index}`);
     if (content.style.display === 'none') {
         content.style.display = 'block';
         arrow.textContent = '▼';
+        item.classList.add('expanded');
     } else {
         content.style.display = 'none';
         arrow.textContent = '▶';
+        item.classList.remove('expanded');
     }
 }
 
@@ -5262,6 +5339,65 @@ if (filesUpload) {
 // Show hidden files toggle
 if (showHiddenFiles) {
     showHiddenFiles.addEventListener('change', () => {
+        loadFileTree();
+    });
+}
+
+// Drag & drop upload on files panel
+if (fileTree) {
+    let dragOverFolder = null;
+
+    fileTree.addEventListener('dragover', (e) => {
+        // Only handle external file drops (not internal path drags)
+        if (!e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+
+        // Find folder under cursor
+        const folderItem = e.target.closest('.file-tree-item.folder');
+        if (folderItem) {
+            if (dragOverFolder !== folderItem) {
+                if (dragOverFolder) dragOverFolder.classList.remove('drag-over');
+                fileTree.classList.remove('drag-over-root');
+                folderItem.classList.add('drag-over');
+                dragOverFolder = folderItem;
+            }
+        } else {
+            if (dragOverFolder) { dragOverFolder.classList.remove('drag-over'); dragOverFolder = null; }
+            fileTree.classList.add('drag-over-root');
+        }
+    });
+
+    fileTree.addEventListener('dragleave', (e) => {
+        // Only clear when leaving the fileTree entirely
+        if (!fileTree.contains(e.relatedTarget)) {
+            if (dragOverFolder) { dragOverFolder.classList.remove('drag-over'); dragOverFolder = null; }
+            fileTree.classList.remove('drag-over-root');
+        }
+    });
+
+    fileTree.addEventListener('drop', async (e) => {
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+
+        // Determine target folder
+        const folderItem = e.target.closest('.file-tree-item.folder');
+        const folder = folderItem ? folderItem.dataset.path : '';
+
+        // Clear highlights
+        if (dragOverFolder) { dragOverFolder.classList.remove('drag-over'); dragOverFolder = null; }
+        fileTree.classList.remove('drag-over-root');
+
+        // Upload all files
+        for (const file of e.dataTransfer.files) {
+            const formData = new FormData();
+            formData.append('file', file);
+            try {
+                await apiFetch(`/api/files/upload?folder=${encodeURIComponent(folder)}`, { method: 'POST', body: formData });
+            } catch (err) {
+                console.error('Upload failed:', err);
+            }
+        }
         loadFileTree();
     });
 }

@@ -144,10 +144,6 @@ except ImportError:
 SANDBOXES: Dict[str, any] = {}
 SANDBOX_TIMEOUT = 300
 
-# Debug: Store message history for debugging per tab
-# Structure: {tab_id: [{call_number: int, timestamp: str, messages: List[dict]}]}
-MESSAGE_HISTORY: Dict[str, List[Dict]] = {}
-
 # Conversation history per tab (persistent across requests)
 # Structure: {tab_id: [messages...]}
 CONVERSATION_HISTORY: Dict[str, List[Dict]] = {}
@@ -282,23 +278,6 @@ app.add_middleware(
 # Agent type registry is in agents.py — system prompts, tools, and metadata are all defined there
 
 
-def record_api_call(tab_id: str, messages: List[dict]):
-    """Record an API call for debugging purposes"""
-    global MESSAGE_HISTORY
-
-    if tab_id not in MESSAGE_HISTORY:
-        MESSAGE_HISTORY[tab_id] = []
-
-    call_number = len(MESSAGE_HISTORY[tab_id]) + 1
-    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-    MESSAGE_HISTORY[tab_id].append({
-        "call_number": call_number,
-        "timestamp": timestamp,
-        "messages": messages
-    })
-
-
 class Message(BaseModel):
     role: str
     content: str
@@ -318,6 +297,7 @@ class ChatRequest(BaseModel):
     token: Optional[str] = None  # Optional auth token
     model: Optional[str] = "gpt-4"  # Model name
     extra_params: Optional[Dict] = None  # Extra parameters for API calls (e.g., enable_thinking)
+    multimodal: bool = False  # Whether the model supports vision/image input
     e2b_key: Optional[str] = None  # E2B API key for code execution
     serper_key: Optional[str] = None  # Serper API key for research
     hf_token: Optional[str] = None  # HuggingFace token for image generation
@@ -365,17 +345,18 @@ async def stream_code_agent(
     parent_agent_id: Optional[str] = None,
     frontend_context: Optional[Dict] = None,
     extra_params: Optional[Dict] = None,
-    files_root: str = None
+    files_root: str = None,
+    multimodal: bool = False
 ):
     """Handle code agent with execution capabilities"""
     abort_event = register_agent(tab_id, parent_agent_id)
     try:
-        async for chunk in _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, session_id, tab_id, frontend_context, extra_params, abort_event, files_root):
+        async for chunk in _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, session_id, tab_id, frontend_context, extra_params, abort_event, files_root, multimodal):
             yield chunk
     finally:
         unregister_agent(tab_id)
 
-async def _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, session_id, tab_id, frontend_context, extra_params, abort_event, files_root=None):
+async def _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, session_id, tab_id, frontend_context, extra_params, abort_event, files_root=None, multimodal=False):
     if not E2B_AVAILABLE:
         yield f"data: {json.dumps({'type': 'error', 'content': 'E2B not available. Install with: pip install e2b-code-interpreter'})}\n\n"
         return
@@ -401,8 +382,8 @@ async def _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, se
             {"role": "system", "content": system_prompt}
         ] + messages
 
-        # Store for debugging
-        record_api_call(tab_id, full_messages)
+
+
 
         # Stream code execution in a thread to avoid blocking the event loop
         loop = asyncio.get_event_loop()
@@ -410,7 +391,7 @@ async def _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, se
 
         def run_sync_generator():
             try:
-                for update in stream_code_execution(client, model, full_messages, sbx, files_root=files_root or FILES_ROOT, extra_params=extra_params, abort_event=abort_event):
+                for update in stream_code_execution(client, model, full_messages, sbx, files_root=files_root or FILES_ROOT, extra_params=extra_params, abort_event=abort_event, multimodal=multimodal):
                     loop.call_soon_threadsafe(queue.put_nowait, update)
             finally:
                 loop.call_soon_threadsafe(queue.put_nowait, None)  # Signal completion
@@ -460,7 +441,7 @@ async def _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, se
 
                 def run_retry_generator():
                     try:
-                        for update in stream_code_execution(client, model, full_messages, sbx, files_root=files_root or FILES_ROOT, extra_params=extra_params, abort_event=abort_event):
+                        for update in stream_code_execution(client, model, full_messages, sbx, files_root=files_root or FILES_ROOT, extra_params=extra_params, abort_event=abort_event, multimodal=multimodal):
                             loop.call_soon_threadsafe(retry_queue.put_nowait, update)
                     finally:
                         loop.call_soon_threadsafe(retry_queue.put_nowait, None)
@@ -533,10 +514,6 @@ async def _stream_research_agent_inner(messages, endpoint, token, model, serper_
         # Get system prompt for research (with file tree)
         system_prompt = get_system_prompt("research")
 
-        # Store for debugging (simplified version for research)
-        full_messages = [{"role": "system", "content": system_prompt}] + messages
-        record_api_call(tab_id, full_messages)
-
         # Use sub-agent model if provided, otherwise fall back to main model
         analysis_model = sub_agent_model if sub_agent_model else model
 
@@ -583,17 +560,18 @@ async def stream_command_center_handler(
     token: Optional[str],
     model: str,
     tab_id: str = "0",
-    extra_params: Optional[Dict] = None
+    extra_params: Optional[Dict] = None,
+    files_root: str = None,
 ):
     """Handle command center with tool-based agent launching"""
     abort_event = register_agent(tab_id)
     try:
-        async for chunk in _stream_command_center_inner(messages, endpoint, token, model, tab_id, extra_params, abort_event):
+        async for chunk in _stream_command_center_inner(messages, endpoint, token, model, tab_id, extra_params, abort_event, files_root=files_root):
             yield chunk
     finally:
         unregister_agent(tab_id)
 
-async def _stream_command_center_inner(messages, endpoint, token, model, tab_id, extra_params, abort_event):
+async def _stream_command_center_inner(messages, endpoint, token, model, tab_id, extra_params, abort_event, files_root=None):
     if not COMMAND_AVAILABLE:
         # Fallback to regular chat if command tools not available
         async for chunk in stream_chat_response(messages, endpoint, token, model, "command", tab_id, extra_params):
@@ -611,8 +589,8 @@ async def _stream_command_center_inner(messages, endpoint, token, model, tab_id,
 
         logger.debug(f"tab_id={tab_id}, messages={len(messages)}, full_messages={len(full_messages)}")
 
-        # Store for debugging
-        record_api_call(tab_id, full_messages)
+
+
 
         # Stream command center execution in a thread to avoid blocking the event loop
         loop = asyncio.get_event_loop()
@@ -620,7 +598,7 @@ async def _stream_command_center_inner(messages, endpoint, token, model, tab_id,
 
         def run_sync_generator():
             try:
-                for update in stream_command_center(client, model, full_messages, extra_params=extra_params, abort_event=abort_event):
+                for update in stream_command_center(client, model, full_messages, extra_params=extra_params, abort_event=abort_event, files_root=files_root or FILES_ROOT):
                     loop.call_soon_threadsafe(queue.put_nowait, update)
             finally:
                 loop.call_soon_threadsafe(queue.put_nowait, None)  # Signal completion
@@ -653,17 +631,18 @@ async def stream_web_agent(
     serper_key: str,
     tab_id: str = "default",
     parent_agent_id: Optional[str] = None,
-    extra_params: Optional[Dict] = None
+    extra_params: Optional[Dict] = None,
+    multimodal: bool = False
 ):
     """Handle web agent with tools (search, read, screenshot)"""
     abort_event = register_agent(tab_id, parent_agent_id)
     try:
-        async for chunk in _stream_web_agent_inner(messages, endpoint, token, model, serper_key, tab_id, extra_params, abort_event):
+        async for chunk in _stream_web_agent_inner(messages, endpoint, token, model, serper_key, tab_id, extra_params, abort_event, multimodal):
             yield chunk
     finally:
         unregister_agent(tab_id)
 
-async def _stream_web_agent_inner(messages, endpoint, token, model, serper_key, tab_id, extra_params, abort_event):
+async def _stream_web_agent_inner(messages, endpoint, token, model, serper_key, tab_id, extra_params, abort_event, multimodal=False):
     if not AGENT_AVAILABLE:
         async for chunk in stream_chat_response(messages, endpoint, token, model, "agent", tab_id, extra_params):
             yield chunk
@@ -675,14 +654,14 @@ async def _stream_web_agent_inner(messages, endpoint, token, model, serper_key, 
         system_prompt = get_system_prompt("agent")
         full_messages = [{"role": "system", "content": system_prompt}] + messages
 
-        record_api_call(tab_id, full_messages)
+
 
         loop = asyncio.get_event_loop()
         queue = asyncio.Queue()
 
         def run_sync_generator():
             try:
-                for update in stream_agent_execution(client, model, full_messages, serper_key, extra_params=extra_params, abort_event=abort_event):
+                for update in stream_agent_execution(client, model, full_messages, serper_key, extra_params=extra_params, abort_event=abort_event, multimodal=multimodal):
                     loop.call_soon_threadsafe(queue.put_nowait, update)
             finally:
                 loop.call_soon_threadsafe(queue.put_nowait, None)
@@ -715,17 +694,18 @@ async def stream_image_agent(
     tab_id: str = "default",
     parent_agent_id: Optional[str] = None,
     extra_params: Optional[Dict] = None,
-    files_root: str = None
+    files_root: str = None,
+    multimodal: bool = False
 ):
     """Handle image agent with HuggingFace image generation tools"""
     abort_event = register_agent(tab_id, parent_agent_id)
     try:
-        async for chunk in _stream_image_agent_inner(messages, endpoint, token, model, hf_token, image_gen_model, image_edit_model, tab_id, extra_params, abort_event, files_root):
+        async for chunk in _stream_image_agent_inner(messages, endpoint, token, model, hf_token, image_gen_model, image_edit_model, tab_id, extra_params, abort_event, files_root, multimodal):
             yield chunk
     finally:
         unregister_agent(tab_id)
 
-async def _stream_image_agent_inner(messages, endpoint, token, model, hf_token, image_gen_model, image_edit_model, tab_id, extra_params, abort_event, files_root=None):
+async def _stream_image_agent_inner(messages, endpoint, token, model, hf_token, image_gen_model, image_edit_model, tab_id, extra_params, abort_event, files_root=None, multimodal=False):
     if not IMAGE_AVAILABLE:
         yield f"data: {json.dumps({'type': 'error', 'content': 'Image agent not available. Install with: pip install huggingface_hub Pillow'})}\n\n"
         return
@@ -740,14 +720,14 @@ async def _stream_image_agent_inner(messages, endpoint, token, model, hf_token, 
         system_prompt = get_system_prompt("image")
         full_messages = [{"role": "system", "content": system_prompt}] + messages
 
-        record_api_call(tab_id, full_messages)
+
 
         loop = asyncio.get_event_loop()
         queue = asyncio.Queue()
 
         def run_sync_generator():
             try:
-                for update in stream_image_execution(client, model, full_messages, hf_token, image_gen_model=image_gen_model, image_edit_model=image_edit_model, extra_params=extra_params, abort_event=abort_event, files_root=files_root):
+                for update in stream_image_execution(client, model, full_messages, hf_token, image_gen_model=image_gen_model, image_edit_model=image_edit_model, extra_params=extra_params, abort_event=abort_event, files_root=files_root, multimodal=multimodal):
                     loop.call_soon_threadsafe(queue.put_nowait, update)
             finally:
                 loop.call_soon_threadsafe(queue.put_nowait, None)
@@ -789,8 +769,8 @@ async def stream_chat_response(
             {"role": "system", "content": system_prompt}
         ] + messages
 
-        # Store for debugging
-        record_api_call(tab_id, full_messages)
+
+
 
         # Handle Hugging Face endpoint with fallback to HF_TOKEN
         if not token and "huggingface.co" in endpoint:
@@ -1000,7 +980,8 @@ async def chat_stream(raw_request: Request, request: ChatRequest):
                 user_key(user_id, request.parent_agent_id) if request.parent_agent_id else None,
                 frontend_context,
                 request.extra_params,
-                files_root=files_root
+                files_root=files_root,
+                multimodal=request.multimodal
             ),
             media_type="text/event-stream",
             headers={
@@ -1055,7 +1036,8 @@ async def chat_stream(raw_request: Request, request: ChatRequest):
                 uk_tab_id,
                 user_key(user_id, request.parent_agent_id) if request.parent_agent_id else None,
                 request.extra_params,
-                files_root=files_root
+                files_root=files_root,
+                multimodal=request.multimodal
             ),
             media_type="text/event-stream",
             headers={
@@ -1076,7 +1058,8 @@ async def chat_stream(raw_request: Request, request: ChatRequest):
                 serper_key or "",
                 uk_tab_id,
                 user_key(user_id, request.parent_agent_id) if request.parent_agent_id else None,
-                request.extra_params
+                request.extra_params,
+                multimodal=request.multimodal
             ),
             media_type="text/event-stream",
             headers={
@@ -1095,7 +1078,8 @@ async def chat_stream(raw_request: Request, request: ChatRequest):
                 token,
                 request.model or "gpt-4",
                 uk_tab_id,
-                request.extra_params
+                request.extra_params,
+                files_root=files_root,
             ),
             media_type="text/event-stream",
             headers={
@@ -1220,11 +1204,9 @@ async def add_tool_response(raw_request: Request, request: dict):
 
 @app.get("/api/debug/messages/{tab_id}")
 async def get_debug_messages(request: Request, tab_id: str):
-    """Get the message history for a specific tab for debugging"""
-    user_id = get_user_id(request)
-    uk_tab_id = user_key(user_id, tab_id)
-    if uk_tab_id in MESSAGE_HISTORY:
-        return {"calls": MESSAGE_HISTORY[uk_tab_id]}
+    """Get the message history for a specific tab for debugging.
+    Debug data is now streamed via SSE events (debug_call_input/output) and stored in the frontend.
+    This endpoint is kept for backward compatibility but returns empty."""
     return {"calls": []}
 
 
@@ -1387,13 +1369,11 @@ def select_session(session_name: str, user_id: str = '') -> bool:
     # In multi-user mode, only clear keys belonging to this user
     if MULTI_USER and user_id:
         prefix = f"{user_id}:"
-        for d in (CONVERSATION_HISTORY, MESSAGE_HISTORY):
-            keys_to_remove = [k for k in d if k.startswith(prefix)]
-            for k in keys_to_remove:
-                del d[k]
+        keys_to_remove = [k for k in CONVERSATION_HISTORY if k.startswith(prefix)]
+        for k in keys_to_remove:
+            del CONVERSATION_HISTORY[k]
     else:
         CONVERSATION_HISTORY.clear()
-        MESSAGE_HISTORY.clear()
 
     return True
 

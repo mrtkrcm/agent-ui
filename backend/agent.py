@@ -7,7 +7,6 @@ Uses the same tool-calling loop pattern as code.py:
 import json
 import logging
 import re
-import time
 from typing import List, Dict, Optional
 
 from .tools import (
@@ -22,26 +21,6 @@ logger = logging.getLogger(__name__)
 TOOLS = [web_search, read_url]
 
 MAX_TURNS = 20
-MAX_RETRIES = 3
-RETRY_DELAYS = [2, 5, 10]
-
-
-def parse_llm_error(error: Exception) -> dict:
-    """Parse LLM error to extract useful message for frontend."""
-    error_str = str(error)
-    try:
-        json_match = re.search(r'\{.*\}', error_str)
-        if json_match:
-            error_data = json.loads(json_match.group())
-            return {
-                "message": error_data.get("message", error_str),
-                "retryable": error_data.get("type") == "too_many_requests_error" or "429" in error_str
-            }
-    except:
-        pass
-
-    retryable = any(x in error_str.lower() for x in ["429", "rate limit", "too many requests", "overloaded"])
-    return {"message": error_str, "retryable": retryable}
 
 
 def execute_tool(tool_name: str, args: dict, serper_key: str) -> dict:
@@ -115,9 +94,12 @@ def stream_agent_execution(
       - error: { content }
       - done: {}
     """
+    from .agents import call_llm
+
     turns = 0
     done = False
     has_result = False
+    debug_call_number = 0
 
     while not done and turns < MAX_TURNS:
         # Check abort before each turn
@@ -127,47 +109,18 @@ def stream_agent_execution(
 
         turns += 1
 
-        # --- LLM call with retry ---
+        # LLM call with retries and debug events
         response = None
-        last_error = None
-
-        for attempt in range(MAX_RETRIES):
-            try:
-                call_params = {
-                    "messages": messages,
-                    "model": model,
-                    "tools": TOOLS,
-                    "tool_choice": "auto",
-                }
-                if extra_params:
-                    call_params["extra_body"] = extra_params
-                response = client.chat.completions.create(**call_params)
-                break
-            except Exception as e:
-                last_error = e
-                error_info = parse_llm_error(e)
-                if attempt < MAX_RETRIES - 1 and error_info["retryable"]:
-                    delay = RETRY_DELAYS[attempt]
-                    yield {
-                        "type": "retry",
-                        "attempt": attempt + 1,
-                        "max_attempts": MAX_RETRIES,
-                        "delay": delay,
-                        "message": error_info["message"],
-                    }
-                    if abort_event:
-                        abort_event.wait(delay)
-                        if abort_event.is_set():
-                            yield {"type": "aborted"}
-                            return
-                    else:
-                        time.sleep(delay)
-                else:
-                    yield {"type": "error", "content": error_info["message"]}
+        for event in call_llm(client, model, messages, tools=TOOLS, extra_params=extra_params, abort_event=abort_event, call_number=debug_call_number):
+            if "_response" in event:
+                response = event["_response"]
+                debug_call_number = event["_call_number"]
+            else:
+                yield event
+                if event.get("type") in ("error", "aborted"):
                     return
 
         if response is None:
-            yield {"type": "error", "content": f"LLM error after {MAX_RETRIES} attempts: {str(last_error)}"}
             return
 
         # --- Parse response ---
