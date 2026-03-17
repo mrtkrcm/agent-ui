@@ -2,7 +2,7 @@
 
 # Install all dependencies
 install:
-	pip install -r backend/requirements.txt
+	pip install .
 
 # Run development server
 dev:
