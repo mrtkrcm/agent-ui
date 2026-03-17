@@ -289,15 +289,7 @@ All agents communicate via Server-Sent Events. Each event is a JSON object with 
 - Frontend: Agent types use short keys (`code`, `agent`, `research`, `image`, `command`)
 - CSS: `--theme-*` for accent colors, `--bg-*` / `--text-*` / `--border-*` for surface colors
 
-## Testing
-
-```bash
-make dev            # Start server at http://localhost:8765
-make test           # Run all tests
-make test-backend   # Backend API tests (pytest)
-make test-frontend  # Frontend unit tests (vitest)
-make test-e2e       # E2E browser tests (playwright)
-```
+## Verification
 
 Verify backend imports: `python -c "from backend.command import stream_command_center"`
 
