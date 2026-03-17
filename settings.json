@@ -49,14 +49,24 @@
       "name": "FLUX.1-Kontext-dev",
       "providerId": "provider_default",
       "modelId": "black-forest-labs/FLUX.1-Kontext-dev"
+    },
+    "model_1773742757137_25jano5d1": {
+      "name": "Qwen3.5-397B-A17B",
+      "providerId": "provider_default",
+      "modelId": "Qwen/Qwen3.5-397B-A17B"
+    },
+    "model_1773742815533_dzfd6vjze": {
+      "name": "GLM-5",
+      "providerId": "provider_default",
+      "modelId": "zai-org/GLM-5"
     }
   },
   "agents": {
-    "command": "model_1768317361934_c2w927ez4",
-    "agent": "model_1768317361934_c2w927ez4",
-    "code": "model_1768317361934_c2w927ez4",
-    "research": "model_1768317361934_c2w927ez4",
-    "image": "model_default"
+    "command": "model_1773742815533_dzfd6vjze",
+    "agent": "model_1773742815533_dzfd6vjze",
+    "code": "model_1773742815533_dzfd6vjze",
+    "research": "model_1773742815533_dzfd6vjze",
+    "image": "model_1773742757137_25jano5d1"
   },
   "e2bKey": "",
   "serperKey": "",

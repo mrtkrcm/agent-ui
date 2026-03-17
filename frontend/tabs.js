@@ -418,6 +418,7 @@ async function continueCommandCenter() {
     if (!chatContainer) return;
 
     setTabGenerating(0, true);
+    showProgressWidget(chatContainer);
 
     const messages = getConversationHistory(chatContainer);
     await streamChatResponse(messages, chatContainer, 'command', 0);

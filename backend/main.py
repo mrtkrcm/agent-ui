@@ -306,6 +306,8 @@ app.add_middleware(
 class Message(BaseModel):
     role: str
     content: str
+    tool_call_id: Optional[str] = None  # Required for role="tool" messages
+    tool_calls: Optional[List[Dict]] = None  # Required for assistant messages with tool use
 
 
 class FrontendContext(BaseModel):
@@ -719,7 +721,14 @@ async def stream_chat_response(
             ) as response:
                 if response.status_code != 200:
                     error_text = await response.aread()
-                    error_detail = error_text.decode() if error_text else f"Status {response.status_code}"
+                    error_detail = error_text.decode() if error_text else ""
+                    # Try to extract JSON error message; fall back to short status text
+                    try:
+                        error_detail = json.loads(error_detail).get("error", {}).get("message", error_detail)
+                    except (json.JSONDecodeError, AttributeError):
+                        pass
+                    if "<html" in error_detail.lower():
+                        error_detail = f"Status {response.status_code}"
                     error_message = f"LLM API error ({response.status_code}): {error_detail}"
                     logger.error(f"LLM API error: {error_message}")
                     yield f"data: {json.dumps({'type': 'error', 'content': error_message})}\n\n"
@@ -853,8 +862,15 @@ async def chat_stream(raw_request: Request, request: ChatRequest):
     user_id = get_user_id(raw_request)
     files_root = get_user_files_root(user_id)
 
-    # Convert Pydantic models to dicts
-    messages = [{"role": msg.role, "content": msg.content} for msg in request.messages]
+    # Convert Pydantic models to dicts, preserving tool call fields
+    messages = []
+    for msg in request.messages:
+        m = {"role": msg.role, "content": msg.content}
+        if msg.tool_call_id is not None:
+            m["tool_call_id"] = msg.tool_call_id
+        if msg.tool_calls is not None:
+            m["tool_calls"] = msg.tool_calls
+        messages.append(m)
 
     # Get tab_id for debugging (prefixed with user_id for dict isolation)
     tab_id = request.agent_id or "0"

@@ -173,24 +173,47 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         // Still generating - no action needed
 
                     } else if (data.type === 'result') {
-                        // Populate global figure/image registry only for items referenced in result content
-                        const resultText = data.content || '';
+                        // Namespace figure/image references with tab ID to avoid collisions
+                        // between parallel agents (e.g., image_1 -> image_T3_1)
+                        const prefix = `T${tabId}_`;
+                        let resultText = data.content || '';
+                        const namespacedFigures = {};
+                        const namespacedImages = {};
+
                         if (data.figures) {
                             for (const [name, figData] of Object.entries(data.figures)) {
-                                if (new RegExp(`</?${name}>`, 'i').test(resultText)) {
-                                    globalFigureRegistry[name] = figData;
-                                }
+                                const nsName = name.replace(/^(figure_)/, `$1${prefix}`);
+                                resultText = resultText.replace(new RegExp(`(</?)(${name})(>)`, 'gi'), `$1${nsName}$3`);
+                                namespacedFigures[nsName] = figData;
                             }
                         }
                         if (data.images) {
                             for (const [name, imgBase64] of Object.entries(data.images)) {
-                                if (new RegExp(`</?${name}>`, 'i').test(resultText)) {
-                                    globalFigureRegistry[name] = { type: 'png', data: imgBase64 };
-                                }
+                                const nsName = name.replace(/^(image_)/, `$1${prefix}`);
+                                resultText = resultText.replace(new RegExp(`(</?)(${name})(>)`, 'gi'), `$1${nsName}$3`);
+                                namespacedImages[nsName] = imgBase64;
                             }
                         }
+
+                        // Populate global registry with namespaced names
+                        for (const [name, figData] of Object.entries(namespacedFigures)) {
+                            if (new RegExp(`</?${name}>`, 'i').test(resultText)) {
+                                globalFigureRegistry[name] = figData;
+                            }
+                        }
+                        for (const [name, imgBase64] of Object.entries(namespacedImages)) {
+                            if (new RegExp(`</?${name}>`, 'i').test(resultText)) {
+                                globalFigureRegistry[name] = { type: 'png', data: imgBase64 };
+                            }
+                        }
+
+                        // Update data for downstream consumers with namespaced refs
+                        data.content = resultText;
+                        data.figures = namespacedFigures;
+                        data.images = namespacedImages;
+
                         // Agent result - update command center widget
-                        updateActionWidgetWithResult(tabId, data.content, data.figures, data.images);
+                        updateActionWidgetWithResult(tabId, resultText, namespacedFigures, namespacedImages);
 
                     } else if (data.type === 'result_preview') {
                         // Show result preview
@@ -1057,12 +1080,16 @@ function handleActionToken(action, message, callback, taskId = null, parentTabId
         const existingContent = document.querySelector(`[data-content-id="${existingTabId}"]`);
 
         if (existingContent) {
-            // Send the message to the existing agent
-            sendMessageToTab(existingTabId, message);
-            if (callback) {
-                callback(existingTabId);
+            // Only reuse if the agent type matches — different type with same task_id should create a new tab
+            const existingType = existingContent.querySelector('.chat-container')?.dataset?.agentType;
+            if (existingType === action) {
+                // Send the message to the existing agent
+                sendMessageToTab(existingTabId, message);
+                if (callback) {
+                    callback(existingTabId);
+                }
+                return;
             }
-            return;
         } else {
             // Tab no longer exists, clean up the mapping
             delete taskIdToTabId[taskId];
@@ -1229,7 +1256,7 @@ if (typeof marked !== 'undefined') {
 
 // Resolve <figure_N> and <image_N> references using the global registry
 function resolveGlobalFigureRefs(html) {
-    return html.replace(/<\/?(figure_\d+|image_\d+)>/gi, (match) => {
+    return html.replace(/<\/?(figure_(?:T\d+_)?\d+|image_(?:T\d+_)?\d+)>/gi, (match) => {
         // Extract the name (strip < > and /)
         const name = match.replace(/[<>/]/g, '');
         const data = globalFigureRegistry[name];

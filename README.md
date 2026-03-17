@@ -12,12 +12,39 @@ header: mini
 
 A multi-agent AI interface with code execution, web search, image generation, and deep research — all orchestrated from a single command center.
 
-## Quick Start
+## Local Install
 
 ```bash
-make install   # Install dependencies
-make dev       # Start server at http://localhost:8765
+pip install .        # Install from pyproject.toml
+python -m backend.main   # Start server at http://localhost:8765
 ```
+
+Or use Make shortcuts:
+
+```bash
+make install   # pip install .
+make dev       # Start dev server
+```
+
+Configure API keys in the Settings panel, or set environment variables:
+
+| Variable | Purpose |
+|----------|---------|
+| `LLM_API_KEY` | Default LLM provider token (any OpenAI-compatible API) |
+| `HF_TOKEN` | HuggingFace token (image generation, hosted models) |
+| `E2B_API_KEY` | [E2B](https://e2b.dev) sandbox for code execution |
+| `SERPER_API_KEY` | [Serper](https://serper.dev) for web search |
+
+## Docker
+
+```bash
+docker build -t agent-ui .
+docker run -p 7860:7860 -e LLM_API_KEY=... agent-ui
+```
+
+CLI options: `--port`, `--no-browser`, `--config-dir`, `--workspace-dir`, `--multi-user`.
+
+For HuggingFace Spaces deployment, set `HF_BUCKET` and `HF_BUCKET_TOKEN` secrets for workspace persistence across restarts.
 
 ## Architecture
 
@@ -292,14 +319,3 @@ All agents communicate via Server-Sent Events. Each event is a JSON object with 
 ## Verification
 
 Verify backend imports: `python -c "from backend.command import stream_command_center"`
-
-## Deployment
-
-The app runs as a Docker container (designed for HuggingFace Spaces):
-
-```bash
-docker build -t agent-ui .
-docker run -p 7860:7860 agent-ui
-```
-
-Set API keys via environment variables: `OPENAI_API_KEY`, `E2B_API_KEY`, `SERPER_API_KEY`, `HF_TOKEN`.

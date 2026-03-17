@@ -52,7 +52,7 @@ AGENT_REGISTRY = {
             "- **Web agent**: searches, lookups, fact-checking, reading URLs\n"
             "- **Code agent**: data analysis, code execution, visualizations, debugging\n"
             "- **Research agent**: ONLY deep multi-source analysis, comparisons, reports\n"
-            "- **Image agent**: generating or editing images\n\n"
+            "- **Image agent**: generating or editing images (ONLY when the user explicitly asks to generate/create an image — never for finding/showing existing photos)\n\n"
             "When delegating, provide a clear objective, scope boundaries, and expected output format.\n\n"
             "## Task Decomposition — ALWAYS parallelize\n\n"
             "**RULE: When a request mentions multiple distinct entities or topics, "
@@ -239,8 +239,10 @@ AGENT_REGISTRY = {
             "SVG NOT supported. Returns image reference.\n\n"
             "## Strategy\n\n"
             "1. If user provides a URL/file, use read_image first to load it\n"
-            "2. Use generate_image for new images, edit_image to transform existing ones\n"
-            "3. Write detailed prompts. Describe what you see and iterate if needed.\n\n"
+            "2. Use generate_image ONLY when explicitly asked to generate/create an image — "
+            "never use it to \"find\" or \"show\" a photo of something\n"
+            "3. Use edit_image to transform existing ones\n"
+            "4. Write detailed prompts. Describe what you see and iterate if needed.\n\n"
             "## CRITICAL: You MUST provide a <result> tag\n\n"
             "Use <image_1> (self-closing) to embed images in your result.\n\n"
             "<result>\n"
@@ -340,6 +342,10 @@ def parse_llm_error(error: Exception) -> dict:
         pass
 
     retryable = any(x in error_str.lower() for x in ["429", "rate limit", "too many requests", "overloaded", "high traffic"])
+    # Strip HTML error pages (e.g. 503 from HuggingFace) to a short message
+    if "<html" in error_str.lower():
+        status_match = _re.search(r'(\d{3})', error_str)
+        error_str = f"Service error (HTTP {status_match.group(1)})" if status_match else "Service unavailable"
     return {"message": error_str, "type": "unknown_error", "retryable": retryable}
 
 

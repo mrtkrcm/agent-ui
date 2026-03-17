@@ -4308,6 +4308,22 @@ pre code [class*="token"] {
     text-align: left;
 }
 
+.username-notice {
+    margin: 16px 0 0;
+    font-size: 10px;
+    color: var(--text-muted);
+    line-height: 1.4;
+}
+
+.username-notice a {
+    color: var(--theme-accent);
+    text-decoration: none;
+}
+
+.username-notice a:hover {
+    text-decoration: underline;
+}
+
 .user-indicator-block {
     display: flex;
     align-items: stretch;
