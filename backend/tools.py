@@ -433,6 +433,28 @@ read_image = {
     }
 }
 
+save_image = {
+    "type": "function",
+    "function": {
+        "name": "save_image",
+        "description": "Save an image to the workspace as a PNG file. Source can be a reference (e.g., 'image_1') or a URL.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "source": {
+                    "type": "string",
+                    "description": "Image reference from a previous tool call (e.g., 'image_1') or a URL"
+                },
+                "filename": {
+                    "type": "string",
+                    "description": "Filename to save as (e.g., 'logo.png'). Will be saved in the workspace root."
+                }
+            },
+            "required": ["source", "filename"]
+        }
+    }
+}
+
 # Keep old name as alias for backwards compatibility
 read_image_url = read_image
 

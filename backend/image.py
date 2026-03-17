@@ -15,13 +15,13 @@ import re
 from typing import List, Dict, Optional
 
 from .tools import (
-    generate_image, edit_image, read_image,
+    generate_image, edit_image, read_image, save_image,
     execute_generate_image, execute_edit_image, execute_read_image,
 )
 
 logger = logging.getLogger(__name__)
 
-TOOLS = [generate_image, edit_image, read_image]
+TOOLS = [generate_image, edit_image, read_image, save_image]
 
 # Max dimension for images sent to the VLM context (keeps token count manageable)
 VLM_IMAGE_MAX_DIM = 512
@@ -136,6 +136,46 @@ def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, i
                 "display": {"type": "edit_error", "source": source},
                 "image_counter": image_counter,
             }
+
+    elif tool_name == "save_image":
+        source = args.get("source", "")
+        filename = args.get("filename", "image.png")
+
+        # Ensure .png extension
+        if not filename.lower().endswith(".png"):
+            filename += ".png"
+
+        # Resolve source from image store or URL
+        image_data = None
+        if source in image_store:
+            image_data = base64.b64decode(image_store[source])
+        else:
+            source_base64 = execute_read_image(source, files_root=files_root)
+            if source_base64:
+                image_data = base64.b64decode(source_base64)
+
+        if image_data is None:
+            return {
+                "content": f"Could not resolve image source '{source}'. Use a reference (e.g., 'image_1') or a URL.",
+                "display": {"type": "save_error", "source": source},
+                "image_counter": image_counter,
+            }
+
+        # Save to files_root
+        import os
+        save_dir = files_root or "."
+        os.makedirs(save_dir, exist_ok=True)
+        # Sanitize filename
+        filename = os.path.basename(filename)
+        save_path = os.path.join(save_dir, filename)
+        with open(save_path, "wb") as f:
+            f.write(image_data)
+
+        return {
+            "content": f"Image saved as '{filename}'.",
+            "display": {"type": "save_image", "filename": filename, "source": source},
+            "image_counter": image_counter,
+        }
 
     elif tool_name in ("read_image", "read_image_url"):
         source = args.get("source") or args.get("url", "")
