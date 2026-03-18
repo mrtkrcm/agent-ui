@@ -4392,11 +4392,15 @@ pre code [class*="token"] {
     text-align: left;
 }
 
-.username-notice {
+.username-dialog .username-notice {
     margin: 24px 0 0;
     font-size: 10px;
     color: var(--text-muted);
     line-height: 1.4;
+}
+
+.username-notice strong {
+    color: var(--theme-accent);
 }
 
 .username-notice a {
