@@ -174,7 +174,7 @@ def download_files_from_sandbox(sbx: Sandbox, files: List[Dict], files_root: str
     return "\n".join(results)
 
 
-def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox, files_root: str = None, extra_params: Optional[Dict] = None, abort_event=None, multimodal: bool = False):
+def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox, files_root: str = None, extra_params: Optional[Dict] = None, abort_event=None, multimodal: bool = False, tab_id: str = "0"):
     """
     Stream code execution results
 
@@ -194,6 +194,7 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
     turns = 0
     done = False
     figure_counter = 0  # Track figure numbers
+    figure_prefix = f"figure_T{tab_id}_"
     figure_data = {}  # Store figure data by name for result rendering
     has_result = False
     debug_call_number = 0
@@ -322,7 +323,7 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
                             if not (result.png or result.jpeg or result.svg):
                                 continue
                             figure_counter += 1
-                            figure_name = f"figure_{figure_counter}"
+                            figure_name = f"{figure_prefix}{figure_counter}"
                             figure_names.append(figure_name)
 
                             if result.png:

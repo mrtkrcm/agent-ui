@@ -61,7 +61,7 @@ def resize_image_for_vlm(base64_png: str) -> str:
 MAX_TURNS = 20
 
 
-def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, image_counter: int, default_gen_model: str = None, default_edit_model: str = None, files_root: str = None) -> dict:
+def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, image_counter: int, default_gen_model: str = None, default_edit_model: str = None, files_root: str = None, image_prefix: str = "image_") -> dict:
     """
     Execute a tool by name and return result dict.
 
@@ -80,7 +80,7 @@ def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, i
 
         if base64_png:
             image_counter += 1
-            name = f"image_{image_counter}"
+            name = f"{image_prefix}{image_counter}"
             image_store[name] = base64_png
             return {
                 "content": f"Image generated successfully as '{name}'. The image is attached.",
@@ -121,7 +121,7 @@ def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, i
 
         if base64_png:
             image_counter += 1
-            name = f"image_{image_counter}"
+            name = f"{image_prefix}{image_counter}"
             image_store[name] = base64_png
             return {
                 "content": f"Image edited successfully as '{name}'. The image is attached.",
@@ -171,8 +171,11 @@ def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, i
         with open(save_path, "wb") as f:
             f.write(image_data)
 
+        # Include base64 so frontend can show a preview of the saved image
+        saved_base64 = base64.b64encode(image_data).decode("utf-8")
         return {
             "content": f"Image saved as '{filename}'.",
+            "image": saved_base64,
             "display": {"type": "save_image", "filename": filename, "source": source},
             "image_counter": image_counter,
         }
@@ -183,7 +186,7 @@ def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, i
 
         if base64_png:
             image_counter += 1
-            name = f"image_{image_counter}"
+            name = f"{image_prefix}{image_counter}"
             image_store[name] = base64_png
             return {
                 "content": f"Image loaded successfully as '{name}'. The image is attached.",
@@ -222,7 +225,10 @@ def stream_image_execution(
     extra_params: Optional[Dict] = None,
     abort_event=None,
     files_root: str = None,
-    multimodal: bool = False
+    multimodal: bool = False,
+    tab_id: str = "0",
+    image_store: Optional[Dict[str, str]] = None,
+    image_counter: int = 0,
 ):
     """
     Run the image agent tool-calling loop.
@@ -243,8 +249,11 @@ def stream_image_execution(
 
     turns = 0
     done = False
-    image_store = {}
-    image_counter = 0
+    image_prefix = f"image_T{tab_id}_"
+
+    # Use provided persistent store, or create a local one as fallback
+    if image_store is None:
+        image_store = {}
     result_sent = False
     debug_call_number = 0
 
@@ -331,7 +340,7 @@ def stream_image_execution(
                 }
 
                 # Execute tool
-                result = execute_tool(func_name, args, hf_token, image_store, image_counter, default_gen_model=image_gen_model, default_edit_model=image_edit_model, files_root=files_root)
+                result = execute_tool(func_name, args, hf_token, image_store, image_counter, default_gen_model=image_gen_model, default_edit_model=image_edit_model, files_root=files_root, image_prefix=image_prefix)
                 image_counter = result.get("image_counter", image_counter)
 
                 # Build tool response content for LLM
@@ -385,7 +394,7 @@ def stream_image_execution(
             yield {"type": "generating"}
 
     # If agent finished without a <result>, nudge it for one
-    if not result_sent and image_store:
+    if not result_sent:
         from .agents import nudge_for_result
         nudge_produced_result = False
         for event in nudge_for_result(client, model, messages, extra_params=extra_params, extra_result_data={"images": image_store}, call_number=debug_call_number):

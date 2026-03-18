@@ -173,47 +173,27 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         // Still generating - no action needed
 
                     } else if (data.type === 'result') {
-                        // Namespace figure/image references with tab ID to avoid collisions
-                        // between parallel agents (e.g., image_1 -> image_T3_1)
-                        const prefix = `T${tabId}_`;
-                        let resultText = data.content || '';
-                        const namespacedFigures = {};
-                        const namespacedImages = {};
+                        // References are already globally namespaced by the backend (e.g., figure_T3_1, image_T3_1)
+                        const resultText = data.content || '';
 
+                        // Populate global registry
                         if (data.figures) {
                             for (const [name, figData] of Object.entries(data.figures)) {
-                                const nsName = name.replace(/^(figure_)/, `$1${prefix}`);
-                                resultText = resultText.replace(new RegExp(`(</?)(${name})(>)`, 'gi'), `$1${nsName}$3`);
-                                namespacedFigures[nsName] = figData;
+                                if (new RegExp(`</?${name}>`, 'i').test(resultText)) {
+                                    globalFigureRegistry[name] = figData;
+                                }
                             }
                         }
                         if (data.images) {
                             for (const [name, imgBase64] of Object.entries(data.images)) {
-                                const nsName = name.replace(/^(image_)/, `$1${prefix}`);
-                                resultText = resultText.replace(new RegExp(`(</?)(${name})(>)`, 'gi'), `$1${nsName}$3`);
-                                namespacedImages[nsName] = imgBase64;
+                                if (new RegExp(`</?${name}>`, 'i').test(resultText)) {
+                                    globalFigureRegistry[name] = { type: 'png', data: imgBase64 };
+                                }
                             }
                         }
-
-                        // Populate global registry with namespaced names
-                        for (const [name, figData] of Object.entries(namespacedFigures)) {
-                            if (new RegExp(`</?${name}>`, 'i').test(resultText)) {
-                                globalFigureRegistry[name] = figData;
-                            }
-                        }
-                        for (const [name, imgBase64] of Object.entries(namespacedImages)) {
-                            if (new RegExp(`</?${name}>`, 'i').test(resultText)) {
-                                globalFigureRegistry[name] = { type: 'png', data: imgBase64 };
-                            }
-                        }
-
-                        // Update data for downstream consumers with namespaced refs
-                        data.content = resultText;
-                        data.figures = namespacedFigures;
-                        data.images = namespacedImages;
 
                         // Agent result - update command center widget
-                        updateActionWidgetWithResult(tabId, resultText, namespacedFigures, namespacedImages);
+                        updateActionWidgetWithResult(tabId, resultText, data.figures || {}, data.images || {});
 
                     } else if (data.type === 'result_preview') {
                         // Show result preview
@@ -267,6 +247,13 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                             html = html.replace(new RegExp(`<p>${placeholderId}</p>`, 'g'), imageHtml);
                             html = html.replace(new RegExp(placeholderId, 'g'), imageHtml);
                         }
+
+                        // Store raw result as hidden assistant message for history reconstruction
+                        const resultMsg = document.createElement('div');
+                        resultMsg.className = 'message assistant';
+                        resultMsg.style.display = 'none';
+                        resultMsg.innerHTML = `<div class="message-content">${escapeHtml(data.content)}</div>`;
+                        chatContainer.appendChild(resultMsg);
 
                         // Create result block
                         const resultDiv = document.createElement('div');
@@ -363,6 +350,7 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                             'edit_image': 'EDIT',
                             'read_image_url': 'LOAD IMAGE',
                             'read_image': 'LOAD IMAGE',
+                            'save_image': 'SAVE IMAGE',
                             'show_html': 'HTML'
                         };
                         const toolDescriptions = {
@@ -373,6 +361,7 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                             'edit_image': `${data.args?.prompt || ''} (from ${data.args?.source || ''})`,
                             'read_image_url': data.args?.url || '',
                             'read_image': data.args?.source || '',
+                            'save_image': `${data.args?.source || ''} → ${data.args?.filename || ''}`,
                             'show_html': data.args?.source?.substring(0, 80) || ''
                         };
                         const label = toolLabels[data.tool] || data.tool.toUpperCase();
@@ -462,6 +451,12 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                             outputHtml = `<img src="data:image/png;base64,${data.image}" alt="${escapeHtml(imgName)}" class="generated-img" />`;
                         } else if ((data.tool === 'generate_image' || data.tool === 'edit_image' || data.tool === 'read_image_url' || data.tool === 'read_image') && !data.image) {
                             const errMsg = data.response || 'Failed to process image';
+                            outputHtml = `<div class="tool-cell-read-summary">${escapeHtml(errMsg)}</div>`;
+                        } else if (data.tool === 'save_image' && data.image) {
+                            const filename = data.result?.filename || '';
+                            outputHtml = `<img src="data:image/png;base64,${data.image}" alt="${escapeHtml(filename)}" class="generated-img" /><div class="tool-cell-read-summary">Saved as ${escapeHtml(filename)}</div>`;
+                        } else if (data.tool === 'save_image' && !data.image) {
+                            const errMsg = data.response || 'Failed to save image';
                             outputHtml = `<div class="tool-cell-read-summary">${escapeHtml(errMsg)}</div>`;
                         } else if (data.tool === 'show_html' && data.result?.html) {
                             // Create iframe programmatically to avoid escaping issues with srcdoc
