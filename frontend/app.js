@@ -263,6 +263,17 @@ function initializeEventListeners() {
         });
     }
 
+    // Settings group collapse/expand
+    document.addEventListener('click', (e) => {
+        const header = e.target.closest('.settings-group-header');
+        if (!header) return;
+        const group = header.closest('.settings-group');
+        if (!group) return;
+        group.classList.toggle('collapsed');
+        const toggle = header.querySelector('.widget-collapse-toggle');
+        if (toggle) toggle.classList.toggle('collapsed');
+    });
+
     // Double-click on collapse toggle: collapse/uncollapse all widgets in the same chat
     document.addEventListener('dblclick', (e) => {
         const toggle = e.target.closest('.widget-collapse-toggle');

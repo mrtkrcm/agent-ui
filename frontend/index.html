@@ -215,152 +215,176 @@
         </div>
         <div class="settings-panel-body" id="settingsPanelBody">
             <div class="settings-body">
-                <!-- Providers Section -->
-                <div class="settings-section">
-                    <label class="settings-label">
-                        <span class="label-text">PROVIDERS</span>
-                        <span class="label-description">API endpoints for LLM services (OpenAI, local vLLM, etc.)</span>
-                    </label>
-                    <div id="providers-list" class="settings-list"></div>
-                    <button type="button" class="settings-add-btn" onclick="showProviderDialog()">+ Add Provider</button>
-                </div>
-
-                <!-- Models Section -->
-                <div class="settings-section">
-                    <label class="settings-label">
-                        <span class="label-text">MODELS</span>
-                        <span class="label-description">Models available from your providers</span>
-                    </label>
-                    <div id="models-list" class="settings-list"></div>
-                    <button type="button" class="settings-add-btn" onclick="showModelDialog()">+ Add Model</button>
-                </div>
-
-                <!-- Agent Model Selection -->
-                <div class="settings-section">
-                    <label class="settings-label">
-                        <span class="label-text">AGENT MODELS</span>
-                        <span class="label-description">Select which model to use for each agent type</span>
-                    </label>
-                    <div class="agent-models-grid" id="agentModelsGrid">
-                        <!-- Generated dynamically from AGENT_REGISTRY -->
+                <!-- 1. Agent Models -->
+                <div class="settings-group">
+                    <div class="settings-group-header">
+                        <div class="widget-collapse-toggle"></div>
+                        <span class="settings-group-title">Agent Models</span>
+                    </div>
+                    <div class="settings-group-body">
+                        <div class="settings-section">
+                            <div class="agent-models-grid" id="agentModelsGrid">
+                                <!-- Generated dynamically from AGENT_REGISTRY -->
+                            </div>
+                        </div>
                     </div>
                 </div>
 
-                <!-- Service API Keys -->
-                <div class="settings-section">
-                    <label class="settings-label">
-                        <span class="label-text">E2B API KEY (OPTIONAL)</span>
-                        <span class="label-description">Required for code execution in CODE agents</span>
-                    </label>
-                    <input type="password" id="setting-e2b-key" class="settings-input" placeholder="Leave empty if not using code execution">
-                </div>
-
-                <div class="settings-section">
-                    <label class="settings-label">
-                        <span class="label-text">SERPER API KEY (OPTIONAL)</span>
-                        <span class="label-description">Required for web search in RESEARCH agents</span>
-                    </label>
-                    <input type="password" id="setting-serper-key" class="settings-input" placeholder="Leave empty if not using research">
-                </div>
-
-                <div class="settings-section">
-                    <label class="settings-label">
-                        <span class="label-text">HUGGINGFACE TOKEN (OPTIONAL)</span>
-                        <span class="label-description">Required for image generation in IMAGE agents</span>
-                    </label>
-                    <input type="password" id="setting-hf-token" class="settings-input" placeholder="Leave empty to use provider token">
-                </div>
-
-                <!-- Image Model Settings -->
-                <div class="settings-section">
-                    <label class="settings-label">
-                        <span class="label-text">IMAGE GENERATION MODEL (OPTIONAL)</span>
-                        <span class="label-description">Model for text-to-image generation in IMAGE agents</span>
-                    </label>
-                    <select id="setting-image-gen-model" class="settings-select"></select>
-                </div>
-
-                <div class="settings-section">
-                    <label class="settings-label">
-                        <span class="label-text">IMAGE EDIT MODEL (OPTIONAL)</span>
-                        <span class="label-description">Model for image-to-image editing in IMAGE agents</span>
-                    </label>
-                    <select id="setting-image-edit-model" class="settings-select"></select>
-                </div>
-
-                <!-- Research Settings -->
-                <div class="settings-section">
-                    <label class="settings-label">
-                        <span class="label-text">RESEARCH SUB-AGENT MODEL (OPTIONAL)</span>
-                        <span class="label-description">Smaller/faster model for analyzing web pages during research</span>
-                    </label>
-                    <select id="setting-research-sub-agent-model" class="settings-select"></select>
-                </div>
-
-                <div class="settings-section">
-                    <label class="settings-label">
-                        <span class="label-text">RESEARCH PARALLEL WORKERS (OPTIONAL)</span>
-                        <span class="label-description">Number of web pages to analyze in parallel (default: 8)</span>
-                    </label>
-                    <input type="number" id="setting-research-parallel-workers" class="settings-input" placeholder="8" min="1" max="20">
-                </div>
-
-                <div class="settings-section">
-                    <label class="settings-label">
-                        <span class="label-text">RESEARCH MAX WEBSITES (OPTIONAL)</span>
-                        <span class="label-description">Maximum number of websites to analyze per research session (default: 50)</span>
-                    </label>
-                    <input type="number" id="setting-research-max-websites" class="settings-input" placeholder="50" min="10" max="200">
-                </div>
-
-                <div class="settings-section">
-                    <label class="settings-label">
-                        <span class="label-text">THEME COLOR</span>
-                        <span class="label-description">Color theme for action widgets and accents</span>
-                    </label>
-                    <div class="theme-color-picker" id="theme-color-picker">
-                        <div class="theme-option" data-theme="forest">
-                            <div class="theme-preview" style="border-color: #1b5e20; background: #e8f5e9;"></div>
-                            <span class="theme-name">Forest</span>
+                <!-- 2. Models & Providers -->
+                <div class="settings-group collapsed">
+                    <div class="settings-group-header">
+                        <div class="widget-collapse-toggle collapsed"></div>
+                        <span class="settings-group-title">Models & Providers</span>
+                    </div>
+                    <div class="settings-group-body">
+                        <div class="settings-section">
+                            <label class="settings-label">
+                                <span class="label-text">PROVIDERS</span>
+                                <span class="label-description">API endpoints for LLM services</span>
+                            </label>
+                            <div id="providers-list" class="settings-list"></div>
+                            <button type="button" class="settings-add-btn" onclick="showProviderDialog()">+ Add Provider</button>
                         </div>
-                        <div class="theme-option" data-theme="sapphire">
-                            <div class="theme-preview" style="border-color: #0d47a1; background: #e3f2fd;"></div>
-                            <span class="theme-name">Sapphire</span>
-                        </div>
-                        <div class="theme-option" data-theme="ocean">
-                            <div class="theme-preview" style="border-color: #00796b; background: #e0f2f1;"></div>
-                            <span class="theme-name">Ocean</span>
-                        </div>
-                        <div class="theme-option" data-theme="midnight">
-                            <div class="theme-preview" style="border-color: #283593; background: #e8eaf6;"></div>
-                            <span class="theme-name">Midnight</span>
-                        </div>
-                        <div class="theme-option" data-theme="steel">
-                            <div class="theme-preview" style="border-color: #455a64; background: #eceff1;"></div>
-                            <span class="theme-name">Steel</span>
-                        </div>
-                        <div class="theme-option" data-theme="depths">
-                            <div class="theme-preview" style="border-color: #01579b; background: #e3f2fd;"></div>
-                            <span class="theme-name">Depths</span>
-                        </div>
-                        <div class="theme-option" data-theme="ember">
-                            <div class="theme-preview" style="border-color: #b71c1c; background: #fbe9e7;"></div>
-                            <span class="theme-name">Ember</span>
-                        </div>
-                        <div class="theme-option" data-theme="noir">
-                            <div class="theme-preview" style="border-color: #888888; background: #111111;"></div>
-                            <span class="theme-name">Noir</span>
-                        </div>
-                        <div class="theme-option" data-theme="eclipse">
-                            <div class="theme-preview" style="border-color: #5c9eff; background: #0b1118;"></div>
-                            <span class="theme-name">Eclipse</span>
-                        </div>
-                        <div class="theme-option" data-theme="terminal">
-                            <div class="theme-preview" style="border-color: #00cc00; background: #0a0a0a;"></div>
-                            <span class="theme-name">Terminal</span>
+                        <div class="settings-section">
+                            <label class="settings-label">
+                                <span class="label-text">MODELS</span>
+                                <span class="label-description">Models available from your providers</span>
+                            </label>
+                            <div id="models-list" class="settings-list"></div>
+                            <button type="button" class="settings-add-btn" onclick="showModelDialog()">+ Add Model</button>
                         </div>
                     </div>
-                    <input type="hidden" id="setting-theme-color" value="forest">
+                </div>
+
+                <!-- 3. API Keys -->
+                <div class="settings-group collapsed">
+                    <div class="settings-group-header">
+                        <div class="widget-collapse-toggle collapsed"></div>
+                        <span class="settings-group-title">API Keys</span>
+                    </div>
+                    <div class="settings-group-body">
+                        <div class="settings-section">
+                            <label class="settings-label">
+                                <span class="label-text">E2B API KEY</span>
+                                <span class="label-description">Required for code execution in CODE agents</span>
+                            </label>
+                            <input type="password" id="setting-e2b-key" class="settings-input" placeholder="Leave empty if not using code execution">
+                        </div>
+                        <div class="settings-section">
+                            <label class="settings-label">
+                                <span class="label-text">SERPER API KEY</span>
+                                <span class="label-description">Required for web search in RESEARCH agents</span>
+                            </label>
+                            <input type="password" id="setting-serper-key" class="settings-input" placeholder="Leave empty if not using research">
+                        </div>
+                        <div class="settings-section">
+                            <label class="settings-label">
+                                <span class="label-text">HUGGINGFACE TOKEN</span>
+                                <span class="label-description">Required for image generation in IMAGE agents</span>
+                            </label>
+                            <input type="password" id="setting-hf-token" class="settings-input" placeholder="Leave empty to use provider token">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 4. Agent Settings -->
+                <div class="settings-group collapsed">
+                    <div class="settings-group-header">
+                        <div class="widget-collapse-toggle collapsed"></div>
+                        <span class="settings-group-title">Agent Settings</span>
+                    </div>
+                    <div class="settings-group-body">
+                        <div class="settings-section">
+                            <label class="settings-label">
+                                <span class="label-text">IMAGE GENERATION MODEL</span>
+                                <span class="label-description">Model for text-to-image generation</span>
+                            </label>
+                            <select id="setting-image-gen-model" class="settings-select"></select>
+                        </div>
+                        <div class="settings-section">
+                            <label class="settings-label">
+                                <span class="label-text">IMAGE EDIT MODEL</span>
+                                <span class="label-description">Model for image-to-image editing</span>
+                            </label>
+                            <select id="setting-image-edit-model" class="settings-select"></select>
+                        </div>
+                        <div class="settings-section">
+                            <label class="settings-label">
+                                <span class="label-text">RESEARCH SUB-AGENT MODEL</span>
+                                <span class="label-description">Smaller/faster model for analyzing web pages during research</span>
+                            </label>
+                            <select id="setting-research-sub-agent-model" class="settings-select"></select>
+                        </div>
+                        <div class="settings-section">
+                            <label class="settings-label">
+                                <span class="label-text">RESEARCH PARALLEL WORKERS</span>
+                                <span class="label-description">Number of web pages to analyze in parallel (default: 8)</span>
+                            </label>
+                            <input type="number" id="setting-research-parallel-workers" class="settings-input" placeholder="8" min="1" max="20">
+                        </div>
+                        <div class="settings-section">
+                            <label class="settings-label">
+                                <span class="label-text">RESEARCH MAX WEBSITES</span>
+                                <span class="label-description">Max websites to analyze per session (default: 50)</span>
+                            </label>
+                            <input type="number" id="setting-research-max-websites" class="settings-input" placeholder="50" min="10" max="200">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 5. Theme -->
+                <div class="settings-group collapsed">
+                    <div class="settings-group-header">
+                        <div class="widget-collapse-toggle collapsed"></div>
+                        <span class="settings-group-title">Theme</span>
+                    </div>
+                    <div class="settings-group-body">
+                        <div class="settings-section">
+                            <div class="theme-color-picker" id="theme-color-picker">
+                                <div class="theme-option" data-theme="forest">
+                                    <div class="theme-preview" style="border-color: #1b5e20; background: #e8f5e9;"></div>
+                                    <span class="theme-name">Forest</span>
+                                </div>
+                                <div class="theme-option" data-theme="sapphire">
+                                    <div class="theme-preview" style="border-color: #0d47a1; background: #e3f2fd;"></div>
+                                    <span class="theme-name">Sapphire</span>
+                                </div>
+                                <div class="theme-option" data-theme="ocean">
+                                    <div class="theme-preview" style="border-color: #00796b; background: #e0f2f1;"></div>
+                                    <span class="theme-name">Ocean</span>
+                                </div>
+                                <div class="theme-option" data-theme="midnight">
+                                    <div class="theme-preview" style="border-color: #283593; background: #e8eaf6;"></div>
+                                    <span class="theme-name">Midnight</span>
+                                </div>
+                                <div class="theme-option" data-theme="steel">
+                                    <div class="theme-preview" style="border-color: #455a64; background: #eceff1;"></div>
+                                    <span class="theme-name">Steel</span>
+                                </div>
+                                <div class="theme-option" data-theme="depths">
+                                    <div class="theme-preview" style="border-color: #01579b; background: #e3f2fd;"></div>
+                                    <span class="theme-name">Depths</span>
+                                </div>
+                                <div class="theme-option" data-theme="ember">
+                                    <div class="theme-preview" style="border-color: #b71c1c; background: #fbe9e7;"></div>
+                                    <span class="theme-name">Ember</span>
+                                </div>
+                                <div class="theme-option" data-theme="noir">
+                                    <div class="theme-preview" style="border-color: #888888; background: #111111;"></div>
+                                    <span class="theme-name">Noir</span>
+                                </div>
+                                <div class="theme-option" data-theme="eclipse">
+                                    <div class="theme-preview" style="border-color: #5c9eff; background: #0b1118;"></div>
+                                    <span class="theme-name">Eclipse</span>
+                                </div>
+                                <div class="theme-option" data-theme="terminal">
+                                    <div class="theme-preview" style="border-color: #00cc00; background: #0a0a0a;"></div>
+                                    <span class="theme-name">Terminal</span>
+                                </div>
+                            </div>
+                            <input type="hidden" id="setting-theme-color" value="forest">
+                        </div>
+                    </div>
                 </div>
 
                 <div class="settings-actions">

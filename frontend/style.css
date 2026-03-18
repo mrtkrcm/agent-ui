@@ -264,7 +264,7 @@ body {
 
 .menu-item:hover {
     background: var(--theme-accent);
-    color: white;
+    color: var(--bg-primary);
 }
 
 /* Content Area */
@@ -388,9 +388,34 @@ body {
 }
 
 .sidebar-checkbox input[type="checkbox"] {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    width: 12px;
+    height: 12px;
     margin: 0;
+    border: 1px solid var(--text-muted);
+    background: transparent;
     cursor: pointer;
-    accent-color: var(--theme-accent);
+    position: relative;
+    flex-shrink: 0;
+}
+
+.sidebar-checkbox input[type="checkbox"]:checked {
+    background: var(--theme-accent);
+    border-color: var(--theme-accent);
+}
+
+.sidebar-checkbox input[type="checkbox"]:checked::after {
+    content: '';
+    position: absolute;
+    left: 3px;
+    top: 1px;
+    width: 3px;
+    height: 6px;
+    border: solid var(--bg-primary);
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
 }
 
 /* Timeline Widget */
@@ -1540,9 +1565,46 @@ pre code [class*="token"] {
 
 .settings-body {
     flex: 1;
-    padding: 40px;
+    padding: 16px;
     overflow-y: auto;
     max-width: 800px;
+}
+
+/* Collapsible settings groups */
+.settings-group {
+    margin-bottom: 6px;
+}
+
+.settings-group-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    background: var(--theme-accent);
+    cursor: pointer;
+    user-select: none;
+}
+
+.settings-group-header:hover {
+    opacity: 0.9;
+}
+
+.settings-group-title {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--bg-primary);
+}
+
+.settings-group-body {
+    padding: 12px 12px 4px;
+    border: 1px solid var(--border-primary);
+    border-top: none;
+}
+
+.settings-group.collapsed .settings-group-body {
+    display: none;
 }
 
 .settings-section {
@@ -1573,13 +1635,20 @@ pre code [class*="token"] {
     width: 100%;
     padding: 6px 8px;
     border: 1px solid var(--border-primary);
-    border-radius: 3px;
+    border-radius: 0;
     font-family: inherit;
     font-size: 11px;
     background: var(--bg-secondary);
     color: var(--text-primary);
     outline: none;
     transition: border-color 0.15s ease;
+    -moz-appearance: textfield;
+}
+
+.settings-input::-webkit-outer-spin-button,
+.settings-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
 }
 
 .settings-input:focus {
@@ -1686,7 +1755,7 @@ pre code [class*="token"] {
 
 .settings-save-btn {
     background: var(--theme-accent);
-    color: white;
+    color: var(--bg-primary);
     border-color: var(--theme-accent);
 }
 
@@ -2138,7 +2207,7 @@ pre code [class*="token"] {
     top: 0;
     bottom: 0;
     width: 1px;
-    background: #666;
+    background: var(--border-primary);
 }
 
 .query-tree {
@@ -2153,7 +2222,7 @@ pre code [class*="token"] {
     top: 10px;
     width: 12px;
     height: 1px;
-    background: #666;
+    background: var(--border-primary);
 }
 
 .query-tree.last::after {
@@ -2210,7 +2279,7 @@ pre code [class*="token"] {
     top: 0;
     bottom: 0;
     width: 1px;
-    background: #888;
+    background: var(--border-primary);
 }
 
 /* Tree structure for sources */
@@ -2226,7 +2295,7 @@ pre code [class*="token"] {
     top: 10px;
     width: 12px;
     height: 1px;
-    background: #888;
+    background: var(--border-primary);
 }
 
 .source-tree-node.last::after {
@@ -2798,7 +2867,7 @@ pre code [class*="token"] {
     margin: 0;
     font-size: 10px;
     font-weight: 500;
-    color: white;
+    color: var(--bg-primary);
     text-transform: uppercase;
     letter-spacing: 0.5px;
     flex: 1;
@@ -2808,7 +2877,7 @@ pre code [class*="token"] {
     background: none;
     border: none;
     font-size: 16px;
-    color: white;
+    color: var(--bg-primary);
     cursor: pointer;
     padding: 0;
     width: 20px;
@@ -2977,14 +3046,15 @@ pre code [class*="token"] {
     margin: 0;
     font-size: 10px;
     font-weight: 500;
-    color: white;
+    color: var(--bg-primary);
     text-transform: uppercase;
     letter-spacing: 0.5px;
 }
 
 .settings-path {
     font-size: 9px;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--bg-primary);
+    opacity: 0.6;
     font-weight: 400;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2997,7 +3067,7 @@ pre code [class*="token"] {
     background: none;
     border: none;
     font-size: 16px;
-    color: white;
+    color: var(--bg-primary);
     cursor: pointer;
     padding: 0;
     width: 20px;
@@ -3133,7 +3203,7 @@ pre code [class*="token"] {
     width: 100%;
     padding: 5px 24px 5px 8px;
     border: 1px solid var(--border-primary);
-    border-radius: 3px;
+    border-radius: 0;
     font-family: inherit;
     font-size: 10px;
     background: var(--bg-card);
@@ -3150,7 +3220,7 @@ pre code [class*="token"] {
 }
 
 .settings-select:hover {
-    border-color: #bbb;
+    border-color: var(--theme-accent);
 }
 
 .settings-select:focus {
@@ -3211,7 +3281,7 @@ pre code [class*="token"] {
     margin: 0;
     font-size: 10px;
     font-weight: 500;
-    color: white;
+    color: var(--bg-primary);
     text-transform: uppercase;
     letter-spacing: 0.5px;
 }
@@ -3220,7 +3290,7 @@ pre code [class*="token"] {
     background: none;
     border: none;
     font-size: 14px;
-    color: white;
+    color: var(--bg-primary);
     cursor: pointer;
     padding: 0;
     width: 20px;
@@ -3323,7 +3393,7 @@ pre code [class*="token"] {
     margin: 0;
     font-size: 10px;
     font-weight: 500;
-    color: white;
+    color: var(--bg-primary);
     text-transform: uppercase;
     letter-spacing: 0.5px;
 }
@@ -3340,7 +3410,8 @@ pre code [class*="token"] {
     align-items: center;
     gap: 4px;
     font-size: 9px;
-    color: rgba(255, 255, 255, 0.8);
+    color: var(--bg-primary);
+    opacity: 0.8;
     cursor: pointer;
 }
 
@@ -3349,16 +3420,18 @@ pre code [class*="token"] {
     -webkit-appearance: none;
     width: 12px;
     height: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.5);
+    border: 1px solid var(--bg-primary);
     border-radius: 2px;
     background: transparent;
     cursor: pointer;
     position: relative;
+    opacity: 0.5;
 }
 
 .files-show-hidden input[type="checkbox"]:checked {
     background: var(--bg-card);
-    border-color: white;
+    border-color: var(--bg-primary);
+    opacity: 1;
 }
 
 .files-show-hidden input[type="checkbox"]:checked::after {
@@ -3375,7 +3448,7 @@ pre code [class*="token"] {
 .files-refresh-btn {
     background: none;
     border: none;
-    color: white;
+    color: var(--bg-primary);
     font-size: 13px;
     cursor: pointer;
     padding: 2px 4px;
@@ -3392,7 +3465,7 @@ pre code [class*="token"] {
     background: none;
     border: none;
     font-size: 16px;
-    color: white;
+    color: var(--bg-primary);
     cursor: pointer;
     padding: 0;
     width: 20px;
@@ -3720,7 +3793,7 @@ pre code [class*="token"] {
     transform: translateY(-50%);
     background: transparent;
     border: none;
-    color: #bbb;
+    color: var(--text-muted);
     font-size: 13px;
     cursor: pointer;
     padding: 0;
@@ -3787,7 +3860,7 @@ pre code [class*="token"] {
 }
 
 .session-existing select:hover {
-    border-color: #bbb;
+    border-color: var(--theme-accent);
 }
 
 .session-existing select:focus {
@@ -3831,7 +3904,7 @@ pre code [class*="token"] {
     margin: 0;
     font-size: 10px;
     font-weight: 500;
-    color: white;
+    color: var(--bg-primary);
     text-transform: uppercase;
     letter-spacing: 0.5px;
 }
@@ -3840,7 +3913,7 @@ pre code [class*="token"] {
     background: none;
     border: none;
     font-size: 16px;
-    color: white;
+    color: var(--bg-primary);
     cursor: pointer;
     padding: 0;
     width: 20px;
@@ -3909,7 +3982,7 @@ pre code [class*="token"] {
 .sessions-new-input button:not(.session-regenerate-btn) {
     padding: 5px 10px;
     background: var(--theme-accent);
-    color: white;
+    color: var(--bg-primary);
     border: none;
     border-radius: 3px;
     font-size: 10px;
@@ -4117,7 +4190,7 @@ pre code [class*="token"] {
     height: 400px;
     border: 1px solid var(--border-primary);
     border-radius: 4px;
-    background: #fff;
+    background: var(--bg-primary);
 }
 
 .search-results-content {
