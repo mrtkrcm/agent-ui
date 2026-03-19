@@ -4,8 +4,8 @@ Image agent backend — multimodal agent with HuggingFace image generation tools
 Uses the same tool-calling loop pattern as agent.py:
   LLM call → parse tool_calls → execute → update history → repeat
 
-Key difference: maintains an image store (Dict[str, str]) mapping names like
-"image_1" to base64 data, so the VLM can reference images across tool calls
+Key difference: maintains a figure store (Dict[str, str]) mapping names like
+"figure_T1_1" to base64 data, so the VLM can reference images across tool calls
 without passing huge base64 strings in arguments.
 """
 import base64
@@ -61,7 +61,7 @@ def resize_image_for_vlm(base64_png: str) -> str:
 MAX_TURNS = 20
 
 
-def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, image_counter: int, default_gen_model: str = None, default_edit_model: str = None, files_root: str = None, image_prefix: str = "image_") -> dict:
+def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, image_counter: int, default_gen_model: str = None, default_edit_model: str = None, files_root: str = None, image_prefix: str = "figure_") -> dict:
     """
     Execute a tool by name and return result dict.
 
@@ -81,7 +81,7 @@ def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, i
         if base64_png:
             image_counter += 1
             name = f"{image_prefix}{image_counter}"
-            image_store[name] = base64_png
+            image_store[name] = {"type": "png", "data": base64_png}
             return {
                 "content": f"Image generated successfully as '{name}'. The image is attached.",
                 "image": base64_png,
@@ -104,7 +104,7 @@ def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, i
         # Resolve source: image store reference, URL, or local path
         source_bytes = None
         if source in image_store:
-            source_bytes = base64.b64decode(image_store[source])
+            source_bytes = base64.b64decode(image_store[source]["data"])
         else:
             source_base64 = execute_read_image(source, files_root=files_root)
             if source_base64:
@@ -112,7 +112,7 @@ def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, i
 
         if source_bytes is None:
             return {
-                "content": f"Could not resolve image source '{source}'. Use a URL or a reference from a previous tool call (e.g., 'image_1').",
+                "content": f"Could not resolve image source '{source}'. Use a URL or a reference from a previous tool call (e.g., 'figure_T1_1').",
                 "display": {"type": "edit_error", "source": source},
                 "image_counter": image_counter,
             }
@@ -122,7 +122,7 @@ def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, i
         if base64_png:
             image_counter += 1
             name = f"{image_prefix}{image_counter}"
-            image_store[name] = base64_png
+            image_store[name] = {"type": "png", "data": base64_png}
             return {
                 "content": f"Image edited successfully as '{name}'. The image is attached.",
                 "image": base64_png,
@@ -148,7 +148,7 @@ def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, i
         # Resolve source from image store or URL
         image_data = None
         if source in image_store:
-            image_data = base64.b64decode(image_store[source])
+            image_data = base64.b64decode(image_store[source]["data"])
         else:
             source_base64 = execute_read_image(source, files_root=files_root)
             if source_base64:
@@ -156,7 +156,7 @@ def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, i
 
         if image_data is None:
             return {
-                "content": f"Could not resolve image source '{source}'. Use a reference (e.g., 'image_1') or a URL.",
+                "content": f"Could not resolve image source '{source}'. Use a reference (e.g., 'figure_T1_1') or a URL.",
                 "display": {"type": "save_error", "source": source},
                 "image_counter": image_counter,
             }
@@ -187,7 +187,7 @@ def execute_tool(tool_name: str, args: dict, hf_token: str, image_store: dict, i
         if base64_png:
             image_counter += 1
             name = f"{image_prefix}{image_counter}"
-            image_store[name] = base64_png
+            image_store[name] = {"type": "png", "data": base64_png}
             return {
                 "content": f"Image loaded successfully as '{name}'. The image is attached.",
                 "image": base64_png,
@@ -227,7 +227,7 @@ def stream_image_execution(
     files_root: str = None,
     multimodal: bool = False,
     tab_id: str = "0",
-    image_store: Optional[Dict[str, str]] = None,
+    image_store: Optional[Dict[str, dict]] = None,
     image_counter: int = 0,
 ):
     """
@@ -239,7 +239,7 @@ def stream_image_execution(
       - tool_start: { tool, args }
       - tool_result: { tool, result, image? }
       - result_preview: { content }
-      - result: { content, images? }
+      - result: { content, figures? }
       - generating: {}
       - retry: { attempt, max_attempts, delay, message }
       - error: { content }
@@ -249,7 +249,7 @@ def stream_image_execution(
 
     turns = 0
     done = False
-    image_prefix = f"image_T{tab_id}_"
+    image_prefix = f"figure_T{tab_id}_"
 
     # Use provided persistent store, or create a local one as fallback
     if image_store is None:
@@ -302,8 +302,8 @@ def stream_image_execution(
 
         # Send result preview
         if result_content:
-            # Include image store so frontend can resolve <image_N> references
-            yield {"type": "result_preview", "content": result_content, "images": image_store}
+            figures = dict(image_store)
+            yield {"type": "result_preview", "content": result_content, "figures": figures}
 
         # --- Handle tool calls ---
         if tool_calls:
@@ -386,7 +386,8 @@ def stream_image_execution(
 
         # Send result if found
         if result_content:
-            yield {"type": "result", "content": result_content, "images": image_store}
+            figures = dict(image_store)
+            yield {"type": "result", "content": result_content, "figures": figures}
             result_sent = True
 
         # Signal between-turn processing
@@ -397,14 +398,16 @@ def stream_image_execution(
     if not result_sent:
         from .agents import nudge_for_result
         nudge_produced_result = False
-        for event in nudge_for_result(client, model, messages, extra_params=extra_params, extra_result_data={"images": image_store}, call_number=debug_call_number):
+        figures = dict(image_store)
+        for event in nudge_for_result(client, model, messages, extra_params=extra_params, extra_result_data={"figures": figures}, call_number=debug_call_number):
             yield event
             if event.get("type") == "result":
                 nudge_produced_result = True
 
-        # Final fallback: synthesize a result with all images
+        # Final fallback: synthesize a result with all figures
         if not nudge_produced_result:
             fallback_parts = [f"<{name}>" for name in image_store]
-            yield {"type": "result", "content": "\n\n".join(fallback_parts), "images": image_store}
+            figures = dict(image_store)
+            yield {"type": "result", "content": "\n\n".join(fallback_parts), "figures": figures}
 
     yield {"type": "done"}

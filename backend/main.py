@@ -174,10 +174,13 @@ SANDBOX_TIMEOUT = 300
 # Structure: {tab_id: [messages...]}
 CONVERSATION_HISTORY: Dict[str, List[Dict]] = {}
 
-# Image stores per tab (persistent across requests so re-entry works without multimodal)
-# Structure: {tab_id: {image_name: base64_png, ...}}
-IMAGE_STORES: Dict[str, Dict[str, str]] = {}
-IMAGE_COUNTERS: Dict[str, int] = {}
+# Figure stores per tab (persistent across requests so re-entry works without multimodal)
+# Structure: {tab_id: {figure_name: base64_png, ...}}
+# Global figure store: all agents write here so cross-agent references work.
+# Keys are namespaced like "figure_T{tab}_{N}" so there are no collisions.
+FIGURE_STORE: Dict[str, dict] = {}
+# Per-tab counters to track the next figure number for each tab
+FIGURE_COUNTERS: Dict[str, int] = {}
 
 # Multi-user isolation
 MULTI_USER = False
@@ -408,12 +411,27 @@ async def _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, se
         system_prompt = get_system_prompt("code", frontend_context)
         full_messages = [{"role": "system", "content": system_prompt}] + messages
 
+        # Ensure per-tab counter exists
+        if tab_id not in FIGURE_COUNTERS:
+            FIGURE_COUNTERS[tab_id] = 0
+
         async for chunk in _stream_sync_generator(
             stream_code_execution, client, model, full_messages, sbx,
             files_root=files_root or FILES_ROOT, extra_params=extra_params,
-            abort_event=abort_event, multimodal=multimodal, tab_id=tab_id
+            abort_event=abort_event, multimodal=multimodal, tab_id=tab_id,
+            figure_store=FIGURE_STORE,
         ):
             yield chunk
+
+        # Derive counter from store keys for this tab's prefix
+        prefix = f"figure_T{tab_id}_"
+        max_counter = 0
+        for name in FIGURE_STORE:
+            if name.startswith(prefix):
+                m = re.search(r'_(\d+)$', name)
+                if m:
+                    max_counter = max(max_counter, int(m.group(1)))
+        FIGURE_COUNTERS[tab_id] = max_counter
 
     except Exception as e:
         import traceback
@@ -442,7 +460,8 @@ async def _stream_code_agent_inner(messages, endpoint, token, model, e2b_key, se
                 async for chunk in _stream_sync_generator(
                     stream_code_execution, client, model, full_messages, sbx,
                     files_root=files_root or FILES_ROOT, extra_params=extra_params,
-                    abort_event=abort_event, multimodal=multimodal, tab_id=tab_id
+                    abort_event=abort_event, multimodal=multimodal, tab_id=tab_id,
+                    figure_store=FIGURE_STORE,
                 ):
                     yield chunk
 
@@ -646,11 +665,9 @@ async def _stream_image_agent_inner(messages, endpoint, token, model, hf_token, 
         yield f"data: {json.dumps({'type': 'error', 'content': 'HuggingFace token required for image generation. Please configure in settings or set HF_TOKEN environment variable.'})}\n\n"
         return
 
-    # Get or create persistent image store for this tab
-    if tab_id not in IMAGE_STORES:
-        IMAGE_STORES[tab_id] = {}
-    if tab_id not in IMAGE_COUNTERS:
-        IMAGE_COUNTERS[tab_id] = 0
+    # Ensure per-tab counter exists
+    if tab_id not in FIGURE_COUNTERS:
+        FIGURE_COUNTERS[tab_id] = 0
 
     try:
         client = OpenAI(base_url=endpoint, api_key=token)
@@ -663,18 +680,20 @@ async def _stream_image_agent_inner(messages, endpoint, token, model, hf_token, 
             extra_params=extra_params, abort_event=abort_event,
             files_root=files_root, multimodal=multimodal,
             tab_id=tab_id,
-            image_store=IMAGE_STORES[tab_id],
-            image_counter=IMAGE_COUNTERS[tab_id],
+            image_store=FIGURE_STORE,
+            image_counter=FIGURE_COUNTERS[tab_id],
         ):
             yield chunk
 
-        # Derive counter from store keys (each image_T{id}_{N} has a number)
+        # Derive counter from store keys for this tab's prefix
+        prefix = f"figure_T{tab_id}_"
         max_counter = 0
-        for name in IMAGE_STORES[tab_id]:
-            m = re.search(r'_(\d+)$', name)
-            if m:
-                max_counter = max(max_counter, int(m.group(1)))
-        IMAGE_COUNTERS[tab_id] = max_counter
+        for name in FIGURE_STORE:
+            if name.startswith(prefix):
+                m = re.search(r'_(\d+)$', name)
+                if m:
+                    max_counter = max(max_counter, int(m.group(1)))
+        FIGURE_COUNTERS[tab_id] = max_counter
 
     except Exception as e:
         import traceback
@@ -1320,14 +1339,15 @@ def select_session(session_name: str, user_id: str = '') -> bool:
         keys_to_remove = [k for k in CONVERSATION_HISTORY if k.startswith(prefix)]
         for k in keys_to_remove:
             del CONVERSATION_HISTORY[k]
-        for k in [k for k in IMAGE_STORES if k.startswith(prefix)]:
-            del IMAGE_STORES[k]
-        for k in [k for k in IMAGE_COUNTERS if k.startswith(prefix)]:
-            del IMAGE_COUNTERS[k]
+        # Clear figure store entries belonging to this user's tabs
+        for k in [k for k in FIGURE_STORE if k.startswith(f"figure_T{prefix}")]:
+            del FIGURE_STORE[k]
+        for k in [k for k in FIGURE_COUNTERS if k.startswith(prefix)]:
+            del FIGURE_COUNTERS[k]
     else:
         CONVERSATION_HISTORY.clear()
-        IMAGE_STORES.clear()
-        IMAGE_COUNTERS.clear()
+        FIGURE_STORE.clear()
+        FIGURE_COUNTERS.clear()
 
     return True
 

@@ -48,6 +48,34 @@ function restoreWorkspace(workspace) {
         }
     }
 
+    // Restore globalFigureRegistry from saved code-cell images
+    // so that <figure_T1_1> tags in results resolve after reload
+    for (const tabData of tabs) {
+        for (const msg of (tabData.messages || [])) {
+            if (msg.type === 'code-cell' && msg.images) {
+                for (const img of msg.images) {
+                    if (img.name && img.src) {
+                        // Parse data URL: "data:image/png;base64,..." -> {type: "png", data: "..."}
+                        const m = img.src.match(/^data:image\/(\w+);base64,(.+)$/);
+                        if (m) {
+                            globalFigureRegistry[img.name] = { type: m[1], data: m[2] };
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Re-resolve any figure refs in rendered HTML now that the registry is populated
+    if (Object.keys(globalFigureRegistry).length > 0) {
+        document.querySelectorAll('.action-widget-result-section .section-content, .result-preview-content, .result-content').forEach(el => {
+            const resolved = resolveGlobalFigureRefs(el.innerHTML);
+            if (resolved !== el.innerHTML) {
+                el.innerHTML = resolved;
+            }
+        });
+    }
+
     // Switch to the active tab
     if (workspace.activeTabId !== undefined) {
         switchToTab(workspace.activeTabId);

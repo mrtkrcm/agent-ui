@@ -173,7 +173,7 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         // Still generating - no action needed
 
                     } else if (data.type === 'result') {
-                        // References are already globally namespaced by the backend (e.g., figure_T3_1, image_T3_1)
+                        // References are globally namespaced by the backend (e.g., figure_T3_1)
                         const resultText = data.content || '';
 
                         // Populate global registry
@@ -184,16 +184,9 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                                 }
                             }
                         }
-                        if (data.images) {
-                            for (const [name, imgBase64] of Object.entries(data.images)) {
-                                if (new RegExp(`</?${name}>`, 'i').test(resultText)) {
-                                    globalFigureRegistry[name] = { type: 'png', data: imgBase64 };
-                                }
-                            }
-                        }
 
                         // Agent result - update command center widget
-                        updateActionWidgetWithResult(tabId, resultText, data.figures || {}, data.images || {});
+                        updateActionWidgetWithResult(tabId, resultText, data.figures || {});
 
                     } else if (data.type === 'result_preview') {
                         // Show result preview
@@ -215,19 +208,6 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
 
                                 // Then replace remaining self-closing tags or orphaned closing tags
                                 const singleTag = new RegExp(`</?${figureName}>`, 'gi');
-                                previewContent = previewContent.replace(singleTag, `\n\n${placeholderId}\n\n`);
-                            }
-                        }
-
-                        // Handle <image_N> references from image agent
-                        if (data.images) {
-                            for (const [imageName, imageBase64] of Object.entries(data.images)) {
-                                const placeholderId = `%%%IMAGE_${imageName}%%%`;
-                                figurePlaceholders[placeholderId] = { type: 'png', data: imageBase64, isGenerated: true };
-
-                                const pairedTag = new RegExp(`<${imageName}></${imageName}>`, 'gi');
-                                previewContent = previewContent.replace(pairedTag, `\n\n${placeholderId}\n\n`);
-                                const singleTag = new RegExp(`</?${imageName}>`, 'gi');
                                 previewContent = previewContent.replace(singleTag, `\n\n${placeholderId}\n\n`);
                             }
                         }
@@ -647,7 +627,7 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
                         scrollChatToBottom(chatContainer);
 
                         // Propagate error to parent action widget
-                        updateActionWidgetWithResult(tabId, `Error: ${data.content}`, {}, {});
+                        updateActionWidgetWithResult(tabId, `Error: ${data.content}`, {});
                         const errorWidget = actionWidgets[tabId];
                         if (errorWidget) {
                             const doneIndicator = errorWidget.querySelector('.done-indicator');
@@ -679,7 +659,7 @@ async function streamChatResponse(messages, chatContainer, agentType, tabId) {
             chatContainer.appendChild(resultDiv);
 
             // Send abort result to parent action widget (so command center knows it was aborted)
-            updateActionWidgetWithResult(tabId, abortResultText, {}, {});
+            updateActionWidgetWithResult(tabId, abortResultText, {});
 
             // Override the done indicator to show × instead of ✓
             const widget = actionWidgets[tabId];
@@ -946,7 +926,7 @@ function showActionWidget(chatContainer, action, message, targetTabId, taskId = 
     actionWidgets[targetTabId] = widget;
 }
 
-async function updateActionWidgetWithResult(tabId, resultContent, figures, images) {
+async function updateActionWidgetWithResult(tabId, resultContent, figures) {
     const widget = actionWidgets[tabId];
     if (!widget) return;
 
@@ -976,19 +956,6 @@ async function updateActionWidgetWithResult(tabId, resultContent, figures, image
 
             // Then replace remaining self-closing tags or orphaned closing tags
             const singleTag = new RegExp(`</?${figureName}>`, 'gi');
-            processedContent = processedContent.replace(singleTag, `\n\n${placeholderId}\n\n`);
-        }
-    }
-
-    // Handle <image_N> references from image agent
-    if (images) {
-        for (const [imageName, imageBase64] of Object.entries(images)) {
-            const placeholderId = `%%%IMAGE_${imageName}%%%`;
-            figurePlaceholders[placeholderId] = { type: 'png', data: imageBase64 };
-
-            const pairedTag = new RegExp(`<${imageName}></${imageName}>`, 'gi');
-            processedContent = processedContent.replace(pairedTag, `\n\n${placeholderId}\n\n`);
-            const singleTag = new RegExp(`</?${imageName}>`, 'gi');
             processedContent = processedContent.replace(singleTag, `\n\n${placeholderId}\n\n`);
         }
     }

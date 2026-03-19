@@ -174,7 +174,7 @@ def download_files_from_sandbox(sbx: Sandbox, files: List[Dict], files_root: str
     return "\n".join(results)
 
 
-def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox, files_root: str = None, extra_params: Optional[Dict] = None, abort_event=None, multimodal: bool = False, tab_id: str = "0"):
+def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox, files_root: str = None, extra_params: Optional[Dict] = None, abort_event=None, multimodal: bool = False, tab_id: str = "0", figure_store: Optional[Dict[str, dict]] = None):
     """
     Stream code execution results
 
@@ -195,7 +195,10 @@ def stream_code_execution(client, model: str, messages: List[Dict], sbx: Sandbox
     done = False
     figure_counter = 0  # Track figure numbers
     figure_prefix = f"figure_T{tab_id}_"
-    figure_data = {}  # Store figure data by name for result rendering
+    # Use shared global store if provided, otherwise create local one
+    if figure_store is None:
+        figure_store = {}
+    figure_data = figure_store  # Alias for clarity in this function
     has_result = False
     debug_call_number = 0
 
